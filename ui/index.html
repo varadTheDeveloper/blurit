@@ -6,7 +6,7 @@
 <title>blurit</title>
 <script>
   // Production API
-  window.BLURIT_API_BASE = 'https://api.blurit.org';
+  window.BLURIT_API_BASE = location.origin; // API is served from the same site
 </script>
 <style>
   * { box-sizing: border-box; }
@@ -291,7 +291,8 @@ body,.post-box{background:#111;color:#eee}
   <div class="footer-note">
     no accounts. no cookies. no names. posts are public and not reviewed before appearing.<br>
     click <b>report</b> if something is illegal, threatening, or should not be here — posts are auto-hidden once enough people report them.<br>
-    posts expire automatically after 48 hours.
+    posts expire automatically after 48 hours.<br>
+    <a href="/about/" style="color:inherit">about</a> · <a href="/about/faq.html" style="color:inherit">faq</a> · <a href="/about/rules.html" style="color:inherit">rules</a> · <a href="/about/privacy.html" style="color:inherit">privacy</a>
   </div>
 
 </div>
@@ -300,10 +301,10 @@ body,.post-box{background:#111;color:#eee}
 (function () {
   // ---- talks to the real Express + Postgres backend ----
   // Set this to wherever server.js is running.
- const API_BASE = window.BLURIT_API_BASE || 'https://api.blurit.org';
+ const API_BASE = window.BLURIT_API_BASE || location.origin;
 
   var LINK_PATTERN = /(https?:\/\/|www\.)\S+/i;
-  var POLL_MS = 4000; // how often we ask the server for fresh posts
+  var POLL_MS = 15000; // how often we check for new posts (keeps us inside the free request quota)
 
   var reportedIds = new Set(); // client-side only, so the "report" link can't be double-clicked; not sent anywhere as identity
   var posts=[]; var pendingPosts=null; var offset=0; var loading=false;
@@ -487,7 +488,16 @@ loadFeed=function(force){
 
   updateCharCount();
   loadFeed(true);
-  setInterval(loadFeed, POLL_MS); // simple polling so new posts from other people show up
+  // Cheap check for new posts; only download the feed when something changed.
+  function checkForNew() {
+    return fetch(API_BASE + '/posts/latest', { cache: 'no-store' })
+      .then(function (r) { return r.json(); })
+      .then(function (d) {
+        if (!posts.length || (d.latestId && d.latestId > posts[0].id)) return loadFeed();
+      })
+      .catch(console.error);
+  }
+  setInterval(checkForNew, POLL_MS);
 })();
 </script>
 

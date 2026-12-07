@@ -1,0 +1,35 @@
+name = "blurit-api"
+main = "src/index.js"
+compatibility_date = "2026-11-01"
+
+# One Durable Object holds the whole feed in RAM.
+[[durable_objects.bindings]]
+name = "FEED"
+class_name = "Feed"
+
+# SQLite-backed Durable Objects are available on the Workers Free plan.
+# The SQLite storage is only written to when PERSIST = "true".
+[[migrations]]
+tag = "v1"
+new_sqlite_classes = ["Feed"]
+
+[vars]
+# "false" = RAM only: posts vanish when the object goes idle or you redeploy.
+# "true"  = RAM for reads, plus a built-in SQLite copy so posts survive restarts.
+PERSIST = "false"
+REPORT_THRESHOLD = "1000"
+RATE_LIMIT_MS = "15000"
+POST_EXPIRY_HOURS = "48"
+MAX_POST_LENGTH = "500"
+MAX_POSTS = "10000"
+# Seconds the edge caches GET /posts and /posts/latest (custom domain only).
+FEED_CACHE_SECONDS = "2"
+
+# ADMIN_KEY is a secret, not a var. Set it with:
+#   npx wrangler secret put ADMIN_KEY
+
+# Serve on api.blurit.org (blurit.org's DNS must be on Cloudflare for this).
+# Without it, the API runs at https://blurit-api.<your-subdomain>.workers.dev
+# routes = [
+#   { pattern = "api.blurit.org", custom_domain = true }
+# ]

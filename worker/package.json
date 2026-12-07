@@ -1,0 +1,15 @@
+{
+  "name": "blurit-api",
+  "version": "1.0.0",
+  "private": true,
+  "description": "Blurit API on Cloudflare Workers with an in-memory Durable Object feed",
+  "license": "MIT",
+  "scripts": {
+    "dev": "wrangler dev",
+    "deploy": "wrangler deploy",
+    "tail": "wrangler tail"
+  },
+  "devDependencies": {
+    "wrangler": "^4.0.0"
+  }
+}

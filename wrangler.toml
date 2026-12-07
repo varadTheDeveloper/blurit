@@ -1,0 +1,10 @@
+# Cloudflare Pages project: serves ui/ (feed at /, about pages at /about/)
+# and forwards /posts* and /admin/* to the blurit-api Worker in worker/.
+name = "blurit"
+pages_build_output_dir = "ui"
+compatibility_date = "2026-11-01"
+
+# Deploy worker/ first, so this service exists.
+[[services]]
+binding = "API"
+service = "blurit-api"
