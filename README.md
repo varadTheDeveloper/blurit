@@ -24,16 +24,24 @@ That's Blurit — a simple place to share thoughts without building an online id
 
 ## What's in this repo
 
-- [`ui/`](ui/) — the feed page (post and read)
-- [`site/`](site/) — about, FAQ, rules, privacy and blog pages
-- [`api/`](api/) — the backend that stores posts
+- [`ui/`](ui/) — the website: the feed at `/`, and about, FAQ, rules, privacy and blog pages under [`ui/about/`](ui/about/)
+- [`worker/`](worker/) — the backend, a Cloudflare Worker that keeps posts in memory (no database server)
+- [`functions/`](functions/) — small Cloudflare Pages functions that forward `/posts` and `/admin` to the Worker, and build `robots.txt` and `sitemap.xml`
+
+Everything runs on one domain, so the site works on any address without code changes.
+
+## Deploy on Cloudflare (free)
+
+1. Deploy the backend Worker: see [`worker/README.md`](worker/README.md).
+2. In the Cloudflare dashboard, create a **Pages** project connected to this repo, with no build command and `ui` as the output directory. The root [`wrangler.toml`](wrangler.toml) links it to the Worker.
+3. To use your own domain, add it under the Pages project's **Custom domains**.
 
 ## Read more
 
-- [FAQ](site/faq.html)
-- [Community rules](site/rules.html)
-- [Privacy — exactly what the server keeps](site/privacy.html)
-- [Blog](site/blog/)
+- [FAQ](ui/about/faq.html)
+- [Community rules](ui/about/rules.html)
+- [Privacy — exactly what the server keeps](ui/about/privacy.html)
+- [Blog](ui/about/blog/)
 
 ## License
 
