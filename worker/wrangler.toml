@@ -16,7 +16,7 @@ new_sqlite_classes = ["Feed"]
 [vars]
 # "false" = RAM only: posts vanish when the object goes idle or you redeploy.
 # "true"  = RAM for reads, plus a built-in SQLite copy so posts survive restarts.
-PERSIST = "false"
+PERSIST = "true"
 REPORT_THRESHOLD = "1000"
 RATE_LIMIT_MS = "15000"
 POST_EXPIRY_HOURS = "48"
