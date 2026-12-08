@@ -3,7 +3,7 @@ export function onRequest({ request }) {
   const origin = new URL(request.url).origin;
   const body = `User-agent: *
 Allow: /
-Disallow: /admin.html
+Disallow: /admin
 
 Sitemap: ${origin}/sitemap.xml
 `;
