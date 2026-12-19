@@ -227,5 +227,24 @@ summary {cursor:pointer;width:fit-content}
 @media(prefers-color-scheme:dark){.mine{color:#ff9a55}}
 .replies {list-style:none;margin:6px 0 0;padding:0 0 0 12px;border-left:2px solid #e2e2e2}
 .replies li {padding:5px 0}
-#replying button,#sending button {border:0;background:none;color:inherit;cursor:pointer;font:inherit;padding:0;text-decoration:underline}
+#replying button,.send button {border:0;background:none;color:inherit;cursor:pointer;font:inherit;padding:0;text-decoration:underline}
 @media(prefers-color-scheme:dark){.replies{border-color:#333}}
+.status-msg.bad {color:#a34700}
+.send {margin-top:10px;padding:9px 10px;border:1px solid #ff6600;background:#fffaf3;font-size:12px;overflow-wrap:anywhere}
+.send-track {display:flex;align-items:center;gap:8px;margin:8px 0;color:#828282;font-size:11px}
+.send-rail {position:relative;flex:1;height:10px;background:repeating-linear-gradient(90deg,#e3d9c9 0 4px,transparent 4px 10px) 0 4px/100% 2px no-repeat}
+.send-block {position:absolute;left:0;top:0;width:10px;height:10px;background:#ff6600}
+.send-line {display:flex;justify-content:space-between;gap:10px}
+.send-time,.send-note,.send-more {color:#656560;font-size:11px}
+.send-time {flex-shrink:0}
+.send-note,.send-more {margin-top:4px;line-height:1.5}
+.send-more button {color:#a34700;margin-right:8px}
+.send[data-state=locking] .send-block,.send[data-state=waiting] .send-block {animation:blink 1s steps(2,jump-none) infinite}
+.send[data-state=sent] .send-block {animation:travel 6s steps(24,jump-none) infinite}
+.send[data-state=done] .send-block {width:100%}
+.send[data-state=done] .send-line b {color:#007700}
+.send[data-state=lost] .send-block {background:#828282}
+@keyframes blink {from{opacity:1}to{opacity:.25}}
+@keyframes travel {from{left:0}to{left:calc(100% - 10px)}}
+@media(prefers-reduced-motion:reduce){.send .send-block{animation:none!important}.send[data-state=sent] .send-block{left:45%}}
+@media(prefers-color-scheme:dark){.send{background:#1a1a1a}.send-rail{background:repeating-linear-gradient(90deg,#4a4238 0 4px,transparent 4px 10px) 0 4px/100% 2px no-repeat}.send-time,.send-note,.send-more,.send-track{color:#aaa}.send-more button,.status-msg.bad{color:#ff9a55}.send[data-state=done] .send-line b{color:#aadc97}}

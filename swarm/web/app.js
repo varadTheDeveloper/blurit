@@ -12,6 +12,7 @@ const records = new Map();
 const receipts = new Map();
 const reported = new Set();
 const outgoing = new Map();
+const cards = new Map();
 let config;
 let nodes = [];
 let entry = null;
@@ -115,16 +116,27 @@ function mark(item, state) {
 }
 
 function dispatch(payload, key, label, tries = 1) {
-  outgoing.set(key, { payload, label, tries, state: 'waiting', at: Date.now() });
+  const before = cards.get(key);
+  const gone = Object.hasOwn(payload, 'gone');
+  // A resend continues the same card, so the clock never jumps back to zero.
+  const out = before && before.gone === gone ? before : { gone, label, began: Date.now() };
+  Object.assign(out, { payload, key, tries, state: 'waiting', at: Date.now() });
+  outgoing.set(key, out);
+  if (before !== out) { before?.box?.remove(); cards.set(key, out); }
   sender.push(payload, { key });
   progress();
 }
 
 function settle(item) {
   const out = outgoing.get(item.key);
-  if (Object.hasOwn(out.payload, 'gone') !== item.gone) return;
+  if (out.gone !== item.gone) return;
   outgoing.delete(item.key);
-  $('status').textContent = item.gone ? 'deleted from this node. others follow shortly.' : 'your post is live.';
+  out.state = 'done';
+  out.ended = Date.now();
+  if (item.gone) {
+    receipts.delete(item.key);
+    showReceipt('', false);
+  }
   progress();
   refresh();
 }
@@ -137,22 +149,80 @@ function resend() {
     if (overdue(out) && out.tries < 4) dispatch(out.payload, key, out.label, out.tries + 1);
 }
 
+// What the author sees while waiting. The page cannot know how far a post has
+// travelled, because nobody may know that. So this shows the true stage and the
+// true time, and never a made-up percentage.
+function wording(out) {
+  if (out.state === 'lost') return ['we could not confirm it.', out.gone
+    ? 'it may still get deleted. you can safely try again.' : 'it may still appear. trying again never posts it twice.'];
+  if (out.state === 'done') return out.gone
+    ? ['✓ deleted. you can close this page.', 'the other copies of the board follow within moments.']
+    : ['✓ your post is live.', 'everyone can read it now.'];
+  if (out.state === 'locking') return ['locking your post…', 'your computer is solving a small puzzle. that keeps spam away.'];
+  if (out.state === 'waiting') return ['waiting to leave…',
+    out.gone ? 'it leaves at a random moment, to help hide you. keep this page open.'
+      : 'it leaves at a random moment, so nobody can tell that you posted. keep this page open.'];
+  return [out.gone ? 'deleting it everywhere…' : 'travelling to the board…', out.tries > 1
+    ? 'this is slower than usual, so we sent it again another way. keep this page open.'
+    : 'usually 1 to 5 minutes. the wait helps hide you. it is working, we will tell you here.'];
+}
+const clock = ms => { const n = Math.max(0, Math.floor(ms / 1000)); return n < 60 ? `${n}s` : `${Math.floor(n / 60)}m ${n % 60}s`; };
+const part = (tag, name, text = '') => { const e = document.createElement(tag); e.className = name; e.textContent = text; return e; };
+
+function dismiss(out) {
+  out.box?.remove();
+  cards.delete(out.key);
+}
+
+async function keepReceipt(out) {
+  showReceipt(out.key, false);
+  try {
+    await navigator.clipboard.writeText($('receipt').value);
+    out.saved = true;
+    out.shown = '';
+    progress();
+  } catch { showReceipt(out.key); $('receipt').focus(); $('receipt').select(); }
+}
+
+function card(out) {
+  out.box = part('div', 'send');
+  const track = part('div', 'send-track');
+  const rail = part('span', 'send-rail');
+  rail.append(part('span', 'send-block'));
+  track.setAttribute('aria-hidden', 'true');
+  track.append(part('span', '', 'you'), rail, part('span', '', out.gone ? 'all copies' : 'board'));
+  const line = part('div', 'send-line');
+  out.main = part('b', '');
+  out.main.setAttribute('role', 'status');
+  out.time = part('span', 'send-time');
+  line.append(out.main, out.time);
+  out.note = part('div', 'send-note');
+  out.more = part('div', 'send-more');
+  out.box.append(part('div', 'send-text', (out.gone ? 'deleting ' : '') + out.label), track, line, out.note, out.more);
+  // Progress appears where the author clicked, not somewhere they cannot see.
+  $(out.gone ? 'deleting' : 'sending').prepend(out.box);
+}
+
 function progress() {
-  const box = $('sending');
-  box.replaceChildren();
-  for (const [key, out] of outgoing) {
-    const line = document.createElement('div');
-    const late = overdue(out) && out.tries >= 4;
-    line.textContent = late ? `${out.label}: not confirmed. `
-      : out.state === 'waiting' ? `${out.label}: waiting for the next packet. keep this page open.`
-        : `${out.label}: sent. it appears after a few minutes of random delay.`;
-    if (late) {
-      // The same post again, never a duplicate.
-      line.append(button('send again', () => dispatch(out.payload, key, out.label)));
+  for (const out of cards.values()) {
+    if (!out.box) card(out);
+    if (out.state !== 'done' && out.state !== 'lost' && overdue(out) && out.tries >= 4) out.state = 'lost';
+    out.time.textContent = out.state === 'done' ? `took ${clock(out.ended - out.began)}` : clock(Date.now() - out.began);
+    const shown = `${out.state} ${out.tries} ${Boolean(out.saved)}`;
+    if (out.shown === shown) continue;      // leave the moving block alone
+    out.shown = shown;
+    out.box.dataset.state = out.state;
+    [out.main.textContent, out.note.textContent] = wording(out);
+    out.more.replaceChildren();
+    if (!out.gone && out.state !== 'locking') {
+      out.more.append(out.saved ? 'receipt copied. paste it somewhere private.'
+        : 'want to delete this later, after closing the page? ', ...(out.saved ? [] : [button('save the receipt', () => keepReceipt(out))]));
     }
-    box.append(line);
+    if (out.state === 'lost') out.more.append(' ', button('try again', () => dispatch(out.payload, out.key, out.label)));
+    if (out.state === 'done') out.more.append(' ', button('ok', () => dismiss(out)));
   }
 }
+setInterval(progress, 1000);
 
 function visible() {
   const now = Date.now();
@@ -213,7 +283,7 @@ function draw(item, root) {
   const report = button(reported.has(item.key) ? 'reported' : 'report', () => {
     reported.add(item.key);
     sender.push({ v: 5, report: item.key });
-    $('status').textContent = 'report queued for this node. thank you.';
+    $('status').textContent = 'thank you. the person running this node will see your report.';
     render();
   });
   report.disabled = reported.has(item.key);
@@ -290,8 +360,10 @@ $('composer').onsubmit = async event => {
   event.preventDefault();
   if (working) return;
   working = true;
+  $('status').classList.remove('bad');
   sync();
   const status = $('status');
+  let draft;
   try {
     const text = clean(input.value);
     // A wrong clock would mark every post from this device with the same odd time.
@@ -301,15 +373,25 @@ $('composer').onsubmit = async event => {
       warned = text;
       throw Error(`this seems to contain ${details.join(' and ')}, which could identify you. edit it, or press post again.`);
     }
-    status.textContent = 'preparing…';
-    const { record, receipt } = await createPost({ net: config.net, text, re: replying, bits: config.bits });
+    status.textContent = '';
+    const label = `“${text.slice(0, 40)}${text.length > 40 ? '…' : ''}”`;
+    const re = replying;
+    draft = { key: Symbol('draft'), gone: false, label, tries: 1, state: 'locking', began: Date.now(), at: Date.now() };
+    cards.set(draft.key, draft);
+    progress();
+    const { record, receipt } = await createPost({ net: config.net, text, re, bits: config.bits });
     receipts.set(record.key, receipt);
-    dispatch(record, record.key, `“${text.slice(0, 24)}${text.length > 24 ? '…' : ''}”`);
+    cards.delete(draft.key);
+    cards.set(record.key, draft);
+    dispatch(record, record.key, label);
     input.value = '';
     answer('');
     showReceipt(record.key, false);
-    status.textContent = 'queued. copy the receipt if you may want to delete it.';
-  } catch (error) { status.textContent = error.message; }
+  } catch (error) {
+    if (draft && cards.get(draft.key) === draft && draft.state === 'locking') dismiss(draft);
+    status.textContent = error.message;
+    status.classList.add('bad');
+  }
   working = false;
   sync();
 };
@@ -337,9 +419,10 @@ $('forget').onclick = () => { receipts.clear(); showReceipt(); refresh(); };
 $('delete').onclick = () => {
   try {
     const { key } = parseReceipt($('receipt').value, config.net);
-    if (!confirm('Delete this post? Nodes remove it when the request reaches them. Copies people saved will survive.')) return;
-    dispatch(createRemoval(receipts.get(key) ?? JSON.parse($('receipt').value), config.net), key, 'deletion');
-    $('receipt-status').textContent = 'Queued. Keep this page open until it is sent.';
+    if (!confirm('Delete this post? It can take a few minutes. Copies that other people saved will stay.')) return;
+    dispatch(createRemoval(receipts.get(key) ?? JSON.parse($('receipt').value), config.net), key, cards.get(key)?.label ?? (records.get(key)?.record.text ? `“${records.get(key).record.text.slice(0, 40)}”` : 'your post'));
+    $('receipt-status').textContent = '';
+    cards.get(key).box.scrollIntoView({ block: 'center' });
   } catch (error) { $('receipt-status').textContent = error.message; }
 };
 
@@ -356,7 +439,7 @@ $('refreshBanner').onclick = () => { offset = 0; refresh(); };
 $('toTop').onclick = () => scrollTo({ top: 0, behavior: 'smooth' });
 addEventListener('scroll', () => $('toTop').classList.toggle('visible', scrollY > 500));
 addEventListener('beforeunload', event => {
-  if ([...outgoing.values()].some(o => o.state === 'waiting')) event.preventDefault();
+  if ([...cards.values()].some(o => o.state === 'waiting' || o.state === 'locking')) event.preventDefault();
 });
 for (const b of document.querySelectorAll('[data-info]')) {
   b.setAttribute('aria-expanded', 'false');

@@ -43,6 +43,8 @@ main() {
     fail "this computer is missing:$missing. $how. Then run the Blurit command again."
   fi
   umask 077
+  # Shown to people, who may share a screenshot. Leave the user name out.
+  case "$DIR" in "$HOME"/*) SHOWN="~${DIR#"$HOME"}" ;; *) SHOWN=$DIR ;; esac
   mkdir -p "$DIR"
   W=$(mktemp -d "$DIR/install.XXXXXX")
   trap 'rm -rf "${W:?}"' EXIT
@@ -119,9 +121,9 @@ START
   rm -rf "${W:?}"
   trap - EXIT
   echo
-  if [ -n "${BLURIT_NO_START:-}" ]; then echo "Installed. Start it any time with: $DIR/blurit"; return; fi
+  if [ -n "${BLURIT_NO_START:-}" ]; then echo "Installed. Start it any time with: $SHOWN/blurit"; return; fi
   if background; then service; return; fi
-  echo "Installed. Start it any time with: $DIR/blurit"
+  echo "Installed. Start it any time with: $SHOWN/blurit"
   exec "$DIR/blurit"
 }
 
@@ -155,16 +157,16 @@ UNIT
   i=0
   until curl -fsS -m 3 -o /dev/null http://127.0.0.1:8800/v5/node 2>/dev/null; do
     i=$((i + 1))
-    [ "$i" -lt 240 ] || fail "the node did not start. See: $DIR/blurit log"
+    [ "$i" -lt 240 ] || fail "the node did not start. See: $SHOWN/blurit log"
     sleep 1
   done
   echo
   echo "Your node is running. Open this address in Tor Browser on any computer:"
   echo "  $("$DIR/blurit" address)"
   echo
-  echo "Check it:  $DIR/blurit status"
-  echo "Stop it:   $DIR/blurit stop"
-  echo "Start it:  $DIR/blurit start"
+  echo "Check it:  $SHOWN/blurit status"
+  echo "Stop it:   $SHOWN/blurit stop"
+  echo "Start it:  $SHOWN/blurit start"
   [ "$stays" = yes ] || echo "To keep it running after you log out, run: sudo loginctl enable-linger $(id -un)"
 }
 main
