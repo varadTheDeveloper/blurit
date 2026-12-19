@@ -51,6 +51,14 @@ export function openStore({ file = ':memory:', capacity = 20_000, bits = WORK } 
     epoch, floor, close: () => db.close(),
     size: () => q.count.get().n,
 
+    // True when this exact record was already checked, or can change nothing.
+    // Peers repeat each other, and checking the work again is slow.
+    settled(record) {
+      const old = typeof record?.key === 'string' && q.get.get(record.key);
+      return Boolean(old && (old.hidden || (old.gone && !Object.hasOwn(record, 'gone')) ||
+        old.body === JSON.stringify(record)));
+    },
+
     // Takes the result of verifyRecord. The outcome never depends on arrival
     // order: a withdrawal wins, then the lower digest. All nodes converge.
     put({ record, key, at, digest, work, gone }) {

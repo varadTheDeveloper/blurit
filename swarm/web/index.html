@@ -27,6 +27,7 @@
         <button type="submit" id="publish" class="post-btn" disabled>post</button>
       </span>
     </div>
+    <div id="replying" class="mine" hidden><span></span> <button type="button" id="unreply">cancel</button></div>
     <div id="sending" class="mine" role="status"></div>
   </form>
   <button id="refreshBanner" type="button"></button>
@@ -42,9 +43,9 @@
     posts expire automatically within 48 hours. anyone can save a copy.<br>
     <button data-info="about">about</button> · <button data-info="faq">faq</button> · <button data-info="rules">rules</button> · <button data-info="privacy">privacy</button>
     <div id="about" class="info" hidden>Blurit is an open-source public text board. Every node keeps a full copy, so no single server owns your post. Anyone can run a node, even from a home computer.</div>
-    <div id="faq" class="info" hidden>Use Ctrl + Enter or ⌘ + Enter to post. A post takes a few minutes to appear because it waits a random time at each stop. That delay helps hide who sent it. Keep this page open until it says sent. Save the receipt if you may want to delete the post later.</div>
+    <div id="faq" class="info" hidden>Use Ctrl + Enter or ⌘ + Enter to post. A post takes a few minutes to appear because it waits a random time at each stop. That delay helps hide who sent it. Keep this page open until it says sent. Save the receipt if you may want to delete the post later. Replies move a conversation up the page.</div>
     <div id="rules" class="info" hidden>Keep it text only. No links, spam, threats, harassment, exploitation, illegal content or private details.</div>
-    <div id="privacy" class="info" hidden>While this page is open it sends equal-sized encrypted packets at random times. Most are empty. A post replaces one of them, so the traffic looks the same. On a route with several operators, the first node sees your IP address but not your text, and the last sees your text but not your IP address. If one operator runs every stop, it could connect the two, so check the network line below. Your writing style and personal details can still identify you. The node you open supplies this page, so a dishonest one could change it. For stronger protection use Tor Browser or run your own node.</div>
+    <div id="privacy" class="info" hidden>While this page is open it sends equal-sized encrypted packets at random times. Most are empty. A post replaces one of them, so the traffic looks the same. On a route with several operators, the first node sees your IP address but not your text, and the last sees your text but not your IP address. If one operator runs every stop, it could connect the two, so check the network line below. Your writing style and personal details can still identify you. Replying several times in one conversation can show that the posts share an author. The node you open supplies this page, so a dishonest one could change it. For stronger protection use Tor Browser or run your own node.</div>
     <div id="network-line">connecting…</div>
     <div class="tools">
       <details id="connection"><summary>network</summary><div id="route"></div></details>

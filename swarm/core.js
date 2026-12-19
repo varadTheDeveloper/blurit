@@ -4,13 +4,14 @@
 // names no server. Anyone can check it, any node can carry it, and only the
 // holder of the one-time key can withdraw it.
 import { ed25519 } from '@noble/curves/ed25519.js';
+import { argon2id } from '@noble/hashes/argon2.js';
 import { sha256 } from '@noble/hashes/sha2.js';
 import { randomBytes, utf8ToBytes } from '@noble/hashes/utils.js';
 
 export { randomBytes, sha256 };
 export const TTL = 48 * 3600_000;
 export const BUCKET = 10 * 60_000;
-export const WORK = 18;
+export const WORK = 6;
 export const MAX_TEXT = 500;
 
 const LINK = /(https?:\/\/|www\.)\S+/i;
@@ -97,7 +98,7 @@ export function personal(text) {
   return found;
 }
 
-const digestOf = (salt, text) => encode(sha256(message('blurit/5/text', salt, text)));
+const digestOf = ({ salt, re, text }) => encode(sha256(message('blurit/5/text', salt, re, text)));
 
 function workPrefix(net, { key, at, digest }) {
   const bytes = new Uint8Array(40);
@@ -114,31 +115,40 @@ function zeroBits(hash) {
   return bits;
 }
 
+// Each attempt fills 8 MiB of memory, which graphics cards are poor at. Node has
+// a fast built-in version. Browsers run the same function in JavaScript.
+const MEMORY = 8192;
+const native = globalThis.process?.getBuiltinModule?.('node:crypto')?.argon2Sync;
+export function puzzle(bytes, builtin = native) {
+  const salt = bytes.subarray(0, 16);
+  return builtin
+    ? builtin('argon2id', { message: bytes, nonce: salt, parallelism: 1, tagLength: 32, memory: MEMORY, passes: 1 })
+    : argon2id(bytes, salt, { t: 1, m: MEMORY, p: 1, dkLen: 32 });
+}
+
 function workOf(bytes, pow) {
   new DataView(bytes.buffer).setBigUint64(32, BigInt(pow));
-  return zeroBits(sha256(bytes));
+  return zeroBits(puzzle(bytes));
 }
 
 // Returns the public record and the private receipt that can withdraw it.
-export async function createPost({ net, text, now = Date.now(), bits = WORK, stopped = () => false }) {
+export async function createPost({ net, text, re = '', now = Date.now(), bits = WORK, stopped = () => false }) {
   networkName(net);
   text = clean(text);
   const secret = randomBytes(32);
   const key = publicKey(secret);
   const salt = encode(randomBytes(16));
-  const core = { key, at: Math.floor(now / BUCKET) * BUCKET, digest: digestOf(salt, text) };
+  const core = { key, at: Math.floor(now / BUCKET) * BUCKET, digest: digestOf({ salt, re, text }) };
   const prefix = workPrefix(net, core);
   let pow = 0;
   while (workOf(prefix, pow) < bits) {
-    // Yield so that a page stays responsive while it works.
-    if (++pow % 4096 === 0) {
-      await pause();
-      check(!stopped(), 'Cancelled');
-    }
+    pow++;
+    await pause();   // keeps the page responsive
+    check(!stopped(), 'Cancelled');
   }
   const sig = sign(secret, 'blurit/5/post', net, core.at, core.digest, pow);
   return {
-    record: { v: 5, key, at: core.at, salt, text, pow, sig },
+    record: { v: 5, key, at: core.at, re, salt, text, pow, sig },
     receipt: { v: 5, net, at: core.at, digest: core.digest, pow, secret: encode(secret) }
   };
 }
@@ -161,11 +171,13 @@ export function createRemoval(receipt, net) {
   return { v: 5, key, at, digest, pow, gone: sign(decode(secret, 32), 'blurit/5/gone', net, at, digest) };
 }
 
+// With bits: 0 the work is not checked. Pages do that, because nodes have already
+// refused cheap posts and the check is slow in a browser.
 export function verifyRecord(record, { net, now, bits = WORK }) {
   const gone = record !== null && typeof record === 'object' && Object.hasOwn(record, 'gone');
   exact(record, gone
     ? ['v', 'key', 'at', 'digest', 'pow', 'gone']
-    : ['v', 'key', 'at', 'salt', 'text', 'pow', 'sig']);
+    : ['v', 'key', 'at', 're', 'salt', 'text', 'pow', 'sig']);
   const { v, key, at, pow } = record;
   check(v === 5, 'Unsupported version');
   decode(key, 32);
@@ -179,12 +191,15 @@ export function verifyRecord(record, { net, now, bits = WORK }) {
   } else {
     decode(record.salt, 16);
     check(clean(record.text) === record.text, 'Text is not in its clean form');
-    digest = digestOf(record.salt, record.text);
+    // A reply names the post it answers by that post's one-time key.
+    if (record.re !== '') decode(record.re, 32);
+    check(record.re !== key, 'Invalid reply');
+    digest = digestOf(record);
   }
-  const work = workOf(workPrefix(net, { key, at, digest }), pow);
-  check(work >= bits, 'Not enough work');
   check(gone
     ? verified(key, record.gone, 'blurit/5/gone', net, at, digest)
     : verified(key, record.sig, 'blurit/5/post', net, at, digest, pow), 'Invalid signature');
+  const work = bits ? workOf(workPrefix(net, { key, at, digest }), pow) : 0;
+  check(work >= bits, 'Not enough work');
   return { record, key, at, digest, work, gone };
 }

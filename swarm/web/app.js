@@ -23,6 +23,7 @@ let working = false;
 let synced = 0;
 let drift = 0;
 let warned = '';
+let replying = '';
 
 async function get(path) {
   const response = await fetch(base + path, {
@@ -41,7 +42,7 @@ async function pull() {
     let n = 0;
     for (const record of doc.items) {
       try {
-        const item = verifyRecord(record, { net: config.net, now: Date.now(), bits: config.bits });
+        const item = verifyRecord(record, { net: config.net, now: Date.now(), bits: 0 });
         const old = records.get(item.key);
         if (!old || (item.gone && !old.gone) || (item.gone === old.gone && item.digest < old.digest))
           records.set(item.key, item);
@@ -146,11 +147,8 @@ function progress() {
       : out.state === 'waiting' ? `${out.label}: waiting for the next packet. keep this page open.`
         : `${out.label}: sent. it appears after a few minutes of random delay.`;
     if (late) {
-      const again = document.createElement('button');
-      again.type = 'button';
-      again.textContent = 'send again';
-      again.onclick = () => dispatch(out.payload, key, out.label);   // same post, never a duplicate
-      line.append(again);
+      // The same post again, never a duplicate.
+      line.append(button('send again', () => dispatch(out.payload, key, out.label)));
     }
     box.append(line);
   }
@@ -159,9 +157,34 @@ function progress() {
 function visible() {
   const now = Date.now();
   for (const [key, item] of records) if (item.at + TTL <= now) records.delete(key);
-  return [...records.values()].filter(i => !i.gone)
-    .sort((a, b) => b.at - a.at || (a.key < b.key ? -1 : 1));
+  const posts = [...records.values()].filter(i => !i.gone);
+  const parent = item => {
+    const p = records.get(item.record.re);
+    return p && !p.gone && !p.record.re ? p : null;
+  };
+  // One level of replies. A reply whose parent is gone stands alone.
+  const threads = new Map();
+  for (const item of posts) if (!parent(item)) threads.set(item.key, { item, replies: [], last: item.at });
+  for (const item of posts) {
+    const thread = threads.get(parent(item)?.key);
+    if (!thread) continue;
+    thread.replies.push(item);
+    thread.last = Math.max(thread.last, item.at);
+  }
+  for (const t of threads.values()) t.replies.sort((a, b) => a.at - b.at || (a.key < b.key ? -1 : 1));
+  return [...threads.values()].sort((a, b) => b.last - a.last || (a.item.key < b.item.key ? -1 : 1));
 }
+const keysOf = threads => new Set(threads.flatMap(t => [t.item.key, ...t.replies.map(r => r.key)]));
+
+function answer(key) {
+  replying = key;
+  $('replying').hidden = !key;
+  if (!key) return;
+  const { text } = records.get(key).record;
+  $('replying').firstElementChild.textContent = `replying to “${text.slice(0, 40)}${text.length > 40 ? '…' : ''}”`;
+  input.focus();
+}
+$('unreply').onclick = () => answer('');
 
 function age(at) {
   const minutes = Math.floor((Date.now() - at) / 60_000);
@@ -170,38 +193,58 @@ function age(at) {
   return minutes < 1440 ? `${Math.floor(minutes / 60)}h ago` : `${Math.floor(minutes / 1440)}d ago`;
 }
 
+function button(text, onclick) {
+  const b = document.createElement('button');
+  b.type = 'button';
+  b.textContent = text;
+  b.onclick = onclick;
+  return b;
+}
+
+function draw(item, root) {
+  const article = document.createElement('div');
+  article.className = 'item-body';
+  const body = document.createElement('div');
+  body.className = 'item-text';
+  body.dir = 'auto';
+  body.textContent = item.record.text;
+  const row = document.createElement('div');
+  row.className = 'item-meta';
+  const report = button(reported.has(item.key) ? 'reported' : 'report', () => {
+    reported.add(item.key);
+    sender.push({ v: 5, report: item.key });
+    $('status').textContent = 'report queued for this node. thank you.';
+    render();
+  });
+  report.disabled = reported.has(item.key);
+  row.append(age(item.at), ' · ');
+  if (item.record.re && item === root) row.append('reply to a post that is gone · ');
+  if (!item.record.re) row.append(button('reply', () => { answer(item.key); scrollTo(0, 0); }), ' · ');
+  if (receipts.has(item.key)) {
+    row.append(button('delete my post', () => { showReceipt(item.key); $('receipt').focus(); }), ' · ');
+  }
+  row.append(report);
+  article.append(body, row);
+  return article;
+}
+
 function render() {
   const feed = $('feed');
   feed.replaceChildren();
-  for (const item of shown.slice(offset, offset + PAGE)) {
+  for (const { item, replies } of shown.slice(offset, offset + PAGE)) {
     const li = document.createElement('li');
     li.className = 'item';
-    const article = document.createElement('div');
-    article.className = 'item-body';
-    const body = document.createElement('div');
-    body.className = 'item-text';
-    body.dir = 'auto';
-    body.textContent = item.record.text;
-    const row = document.createElement('div');
-    row.className = 'item-meta';
-    const report = document.createElement('button');
-    report.textContent = reported.has(item.key) ? 'reported' : 'report';
-    report.disabled = reported.has(item.key);
-    report.onclick = () => {
-      reported.add(item.key);
-      sender.push({ v: 5, report: item.key });
-      $('status').textContent = 'report queued for this node. thank you.';
-      render();
-    };
-    row.append(age(item.at), ' · ');
-    if (receipts.has(item.key)) {
-      const remove = document.createElement('button');
-      remove.textContent = 'delete my post';
-      remove.onclick = () => { showReceipt(item.key); $('receipt').focus(); };
-      row.append(remove, ' · ');
+    const article = draw(item, item);
+    if (replies.length) {
+      const list = document.createElement('ol');
+      list.className = 'replies';
+      for (const reply of replies) {
+        const entry = document.createElement('li');
+        entry.append(draw(reply, item));
+        list.append(entry);
+      }
+      article.append(list);
     }
-    row.append(report);
-    article.append(body, row);
     li.append(article);
     feed.append(li);
   }
@@ -220,17 +263,18 @@ function render() {
 function refresh() {
   shown = visible();
   if (offset >= shown.length) offset = 0;
+  if (replying && !keysOf(shown).has(replying)) answer('');
   $('refreshBanner').classList.remove('visible');
   render();
 }
 
 function update() {
   const next = visible();
-  const old = new Set(shown.map(i => i.key));
-  const now = new Set(next.map(i => i.key));
-  const added = next.filter(i => !old.has(i.key)).length;
+  const old = keysOf(shown);
+  const now = keysOf(next);
+  const added = [...now].filter(key => !old.has(key)).length;
   // Removals and expiry apply at once. New posts wait, so text does not jump.
-  if (!shown.length || shown.some(i => !now.has(i.key))) return refresh();
+  if (!shown.length || [...old].some(key => !now.has(key))) return refresh();
   if (added) {
     $('refreshBanner').textContent = `▲ ${added} new — click to show`;
     $('refreshBanner').classList.add('visible');
@@ -258,10 +302,11 @@ $('composer').onsubmit = async event => {
       throw Error(`this seems to contain ${details.join(' and ')}, which could identify you. edit it, or press post again.`);
     }
     status.textContent = 'preparing…';
-    const { record, receipt } = await createPost({ net: config.net, text, bits: config.bits });
+    const { record, receipt } = await createPost({ net: config.net, text, re: replying, bits: config.bits });
     receipts.set(record.key, receipt);
     dispatch(record, record.key, `“${text.slice(0, 24)}${text.length > 24 ? '…' : ''}”`);
     input.value = '';
+    answer('');
     showReceipt(record.key, false);
     status.textContent = 'queued. copy the receipt if you may want to delete it.';
   } catch (error) { status.textContent = error.message; }
@@ -339,7 +384,7 @@ async function boot() {
       networkName(config.net);
       drift = Date.now() - config.time;
       if (settings && config.net !== settings.net) throw Error('Wrong network');
-      if (!Number.isFinite(drift) || !Number.isInteger(config.bits) || config.bits < 1 || config.bits > 26) throw Error('Invalid settings');
+      if (!Number.isFinite(drift) || !Number.isInteger(config.bits) || config.bits < 0 || config.bits > 14) throw Error('Invalid settings');
       await loadNodes();
       await pull();
       break;

@@ -225,3 +225,7 @@ summary {cursor:pointer;width:fit-content}
 .mine {color:#a34700;font-size:11px}
 #network-line {margin-top:6px}
 @media(prefers-color-scheme:dark){.mine{color:#ff9a55}}
+.replies {list-style:none;margin:6px 0 0;padding:0 0 0 12px;border-left:2px solid #e2e2e2}
+.replies li {padding:5px 0}
+#replying button,#sending button {border:0;background:none;color:inherit;cursor:pointer;font:inherit;padding:0;text-decoration:underline}
+@media(prefers-color-scheme:dark){.replies{border-color:#333}}

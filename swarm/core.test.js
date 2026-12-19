@@ -1,13 +1,13 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { BUCKET, TTL, clean, createPost, createRemoval, encode, parseReceipt, personal, publicKey, randomBytes, verifyRecord } from './core.js';
+import { BUCKET, TTL, clean, createPost, createRemoval, encode, parseReceipt, personal, publicKey, puzzle, randomBytes, verifyRecord } from './core.js';
 import { CELL, MAX_HOPS, PAYLOAD, cellTag, mixKeys, open, seal } from './cell.js';
 import { addressType, chooseRoute, createDescriptor, createSender, operators, verifyDescriptor, LIFETIME } from './route.js';
 import { openStore } from './store.js';
 import { createRequest, isPublic } from './net.js';
 
 const net = 'test';
-const bits = 6;
+const bits = 1;
 const now = 1_800_000_000_000;
 const options = { net, now, bits };
 const post = (text, extra) => createPost({ net, text, now, bits, ...extra });
@@ -27,14 +27,14 @@ test('a post verifies and any change breaks it', async () => {
   const other = (await post('x')).record;
   for (const change of [
     { text: 'hello!' }, { at: record.at - BUCKET }, { salt: other.salt }, { key: other.key },
-    { sig: other.sig }, { pow: record.pow + 1 }, { v: 4 }, { extra: 1 }, { text: 'hello ' }
+    { sig: other.sig }, { pow: record.pow + 1 }, { v: 4 }, { re: other.key }, { re: 'x' }, { re: record.key }, { extra: 1 }, { text: 'hello ' }
   ]) assert.throws(() => verifyRecord({ ...record, ...change }, options), undefined, JSON.stringify(change));
   assert.throws(() => verifyRecord(record, { ...options, net: 'other' }));
 });
 
 test('posts are unlinkable on their face and name no server', async () => {
   const [a, b] = [(await post('same text')).record, (await post('same text')).record];
-  assert.deepEqual(Object.keys(a).sort(), ['at', 'key', 'pow', 'salt', 'sig', 'text', 'v']);
+  assert.deepEqual(Object.keys(a).sort(), ['at', 'key', 'pow', 're', 'salt', 'sig', 'text', 'v']);
   for (const field of ['key', 'salt', 'sig']) assert.notEqual(a[field], b[field]);
   assert.equal(a.at % BUCKET, 0);
 });
@@ -231,10 +231,10 @@ test('a full store prefers more work and stays bounded', async () => {
   const store = openStore({ capacity: 10 });
   const base = verifyRecord((await post('x')).record, options);
   const fake = (i, work) => ({ ...base, key: 'k' + i, work });
-  for (let i = 0; i < 200; i++) store.put(fake(i, 18));
+  for (let i = 0; i < 200; i++) store.put(fake(i, 6));
   assert.ok(store.size() <= 10);
-  assert.ok(store.floor() > 18);
-  for (let i = 200; i < 230; i++) assert.ok(store.put(fake(i, 24 + i - 200)));
+  assert.ok(store.floor() > 6);
+  for (let i = 200; i < 230; i++) assert.ok(store.put(fake(i, 12 + i - 200)));
   assert.equal(store.size(), 10);
   store.close();
 });
@@ -253,4 +253,45 @@ test('the author is warned about details that identify them', () => {
     assert.equal(personal(text).length, 1, text);
   for (const text of ['I feel better today', 'it was 2024-2026, 100% true', 'price 1,250.00', 'meet @ 5', 'version 2.5.1', 'नमस्ते'])
     assert.deepEqual(personal(text), [], text);
+});
+
+test('the puzzle gives one answer in Node and in browsers, and is enforced', async () => {
+  const bytes = randomBytes(40);
+  assert.deepEqual(Buffer.from(puzzle(bytes)), Buffer.from(puzzle(bytes, null)));
+  const { record } = await post('cheap', { bits: 0 });
+  assert.ok(verifyRecord(record, { ...options, bits: 0 }));
+  assert.throws(() => verifyRecord(record, { ...options, bits: 20 }), /Not enough work/);
+});
+
+test('a reply is bound to the post it answers', async () => {
+  const parent = (await post('question')).record;
+  const { record, receipt } = await post('answer', { re: parent.key });
+  assert.equal(verifyRecord(record, options).record.re, parent.key);
+  assert.throws(() => verifyRecord({ ...record, re: '' }, options));
+  assert.ok(!JSON.stringify(createRemoval(receipt, net)).includes(parent.key));
+});
+
+test('thousands of random changes are never accepted and never hang', async () => {
+  const { record, receipt } = await post('fuzz');
+  const gone = createRemoval(receipt, net);
+  const node = descriptor('https://a.alpha.net');
+  const junk = [null, undefined, 0, -1, 1.5, NaN, Infinity, 2 ** 60, '', 'x', 'A'.repeat(43), '\ud800', [], {}, true, 'x'.repeat(9000)];
+  const any = list => list[Math.floor(Math.random() * list.length)];
+  const same = (a, b) => JSON.stringify(a) === JSON.stringify(b);
+  let tried = 0;
+  for (let i = 0; i < 6000; i++) {
+    const [base, verify] = any([[record, r => verifyRecord(r, options)], [gone, r => verifyRecord(r, options)],
+      [node, d => verifyDescriptor(d, { net, now })]]);
+    const copy = { ...base };
+    const field = any(Object.keys(copy));
+    const old = copy[field];
+    if (typeof old === 'string' && old && Math.random() < 0.5) {
+      const at = Math.floor(Math.random() * old.length);
+      copy[field] = old.slice(0, at) + any(['A', 'b', '-', '', '\u200b']) + old.slice(at + 1);
+    } else copy[field] = any(junk);
+    if (same(copy, base)) continue;
+    tried++;
+    assert.throws(() => verify(copy), undefined, field);
+  }
+  assert.ok(tried > 5000);
 });

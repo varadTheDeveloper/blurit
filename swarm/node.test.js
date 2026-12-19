@@ -12,8 +12,10 @@ import { openStore } from './store.js';
 import { loadPage, portable } from './page.js';
 
 const net = 'test';
-const bits = 6;
+const bits = 1;
 const times = { cover: 150, hop: 20, release: 40, sync: 60, refresh: 60_000, discover: 250, rotate: 600_000, sweep: 60_000 };
+
+const inner = createRequest({ local: true });
 
 async function until(fn, message, limit = 15_000) {
   const end = Date.now() + limit;
@@ -104,7 +106,6 @@ test('a home node without a public address can post', async t => {
 
 test('every cell on the wire has one size and traffic flows without users', async t => {
   const sizes = new Set();
-  const inner = createRequest({ local: true });
   const request = (base, path, options) => {
     if (path === '/v5/cell') sizes.add(options.body.length);
     return inner(base, path, options);
@@ -114,6 +115,32 @@ test('every cell on the wire has one size and traffic flows without users', asyn
   await visit(all[0], (await createPost({ net, bits, text: 'hi' })).record);
   await until(() => all[3].keys().length === 1, 'a post');
   assert.deepEqual([...sizes], [CELL]);
+});
+
+test('dead addresses cannot crowd out living nodes', async t => {
+  let saved = [];
+  const known = Array.from({ length: 200 }, (_, i) => ({ url: `http://127.0.0.1:${i + 1}`, since: i, seen: i }));
+  const b = await launch(t);
+  const a = await launch(t, { known, seeds: [b.url], remember: list => { saved = list; },
+    request: (base, ...rest) => base === b.url ? inner(base, ...rest) : Promise.reject(new Error('dead')) });
+  await a.node.discover();
+  assert.equal(saved[0].url, b.url);
+  assert.equal(saved.length, 51);
+  assert.equal(saved[1].seen, 199, 'the most recently seen are kept');
+});
+
+test('a record is checked once, however many peers repeat it', async t => {
+  const a = await launch(t);
+  const { record, receipt } = await createPost({ net, bits, text: 'again' });
+  assert.equal(a.store.settled(record), false);
+  assert.equal(a.node.accept(record), true);
+  assert.equal(a.store.settled(record), true);
+  assert.equal(a.store.settled({ ...record, text: 'changed' }), false, 'a different body is never trusted');
+  const gone = createRemoval(receipt, net);
+  assert.equal(a.store.settled(gone), false);
+  assert.equal(a.node.accept(gone), true);
+  assert.equal(a.store.settled(record), true);
+  for (const junk of [null, 5, {}, { key: 5 }]) assert.equal(a.store.settled(junk), false);
 });
 
 test('a replayed cell is ignored', async t => {
@@ -291,7 +318,6 @@ test('a node that nobody can reach yet joins soon after it becomes reachable', a
   const a = await launch(t);
   await a.node.start();
   let open = false;
-  const inner = createRequest({ local: true });
   const request = (...args) => open ? inner(...args) : Promise.reject(new Error('unreachable'));
   const b = await launch(t, { seeds: [a.url], request, times: { ...times, discover: 2000 } });
   await b.node.start();
@@ -328,4 +354,47 @@ test('newcomers cannot push out the longest-known peers', async t => {
     assert.equal(ids.length, 8);
     for (const n of early) assert.ok(ids.includes(n.node.id));
   }
+});
+
+test('nodes that drop packets are found and no longer offered to visitors', async t => {
+  const fast = { ...times, cover: 300, sync: 500, discover: 5000, sweep: 200, slack: 2000, hop: 10 };
+  const all = [];
+  const bad = new Set();
+  for (let i = 0; i < 7; i++) {
+    const n = await launch(t, { times: fast, seeds: all.length ? [all[0].url] : [], request: async (base, path, options) => {
+      if (path === '/v5/cell' && bad.has(base)) return Buffer.alloc(0);   // accepted, then silently dropped
+      return inner(base, path, options);
+    } });
+    all.push(n);
+  }
+  bad.add(all[5].url).add(all[6].url);
+  await Promise.all(all.map(n => n.node.start()));
+  const honest = all.slice(0, 5);
+  await until(() => honest.every(n => n.node.nodes().length === 6), 'the network');
+  await until(() => honest.every(n => {
+    const urls = n.node.usable().map(d => d.url);
+    return urls.length === 4 && !urls.some(u => bad.has(u));
+  }), 'every honest node keeps exactly the honest nodes', 90_000);
+  const { nodes } = await (await fetch(honest[0].url + '/v5/nodes')).json();
+  assert.ok(nodes.length === 5 && !nodes.some(d => bad.has(d.url)), 'visitors see the same list');
+});
+
+test('a node that loses its connection does not blame the others', async t => {
+  let offline = false;
+  const request = (...args) => offline ? Promise.reject(new Error('offline')) : inner(...args);
+  const fast = { ...times, cover: 40, sweep: 50, slack: 100, hop: 5 };
+  const a = await launch(t, { times: fast, request });
+  const rest = await Promise.all([1, 2, 3].map(() => launch(t, { seeds: [a.url] })));
+  await Promise.all([a, ...rest].map(n => n.node.start()));
+  await until(() => a.node.nodes().length === 3 && a.node.stats.returned > 5, 'test packets return');
+  offline = true;
+  const before = a.node.stats.cells;
+  await until(() => a.node.stats.cells > before + 40, 'many packets sent while offline');
+  assert.equal(a.node.usable().length, a.node.nodes().length);
+  // Only packets already under way when the connection broke may count.
+  assert.ok(a.node.stats.lost < 5, String(a.node.stats.lost));
+  // It forgot nobody for good, although it never had a seed.
+  await until(() => a.node.nodes().length === 0, 'the peers look dead');
+  offline = false;
+  await until(() => a.node.nodes().length === 3, 'it finds them again');
 });

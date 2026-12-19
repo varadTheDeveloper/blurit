@@ -13,8 +13,8 @@ const size = Number(process.argv[2] ?? 60);
 const share = Number(process.argv[3] ?? 30) / 100;
 const POSTS = 40;
 const net = 'stress';
-const bits = 6;
-const times = { cover: 3000, hop: 50, release: 300, sync: 700, discover: 15_000, refresh: 600_000, sweep: 60_000 };
+const bits = 1;
+const times = { cover: 8000, slack: 8000, hop: 50, release: 300, sync: 700, discover: 15_000, refresh: 600_000, sweep: 60_000 };
 const limits = { onionRate: 5000, onionBurst: 5000 };
 const start = Date.now();
 const say = text => console.log(`${((Date.now() - start) / 1000).toFixed(1).padStart(6)}s  ${text}`);
@@ -58,7 +58,10 @@ const seeds = [];
 for (let i = 0; i < size; i++) {
   // The second of three seeds is hostile.
   const hostile = i === 1 ? bad > 0 : i > 2 && i < 2 + bad;
-  const entry = await launch(hostile, { seeds: [...seeds] });
+  // Three honest nodes send test packets quickly, to compress hours into minutes.
+  const trained = !hostile && all.filter(n => n.trained).length < 3;
+  const entry = await launch(hostile, { seeds: [...seeds], ...(trained ? { times: { ...times, cover: 250 } } : {}) });
+  entry.trained = trained;
   if (i < 3) seeds.push(entry.url);
   all.push(entry);
 }
@@ -70,9 +73,21 @@ const knows = n => n.node.nodes().filter(d => ids.has(d.id)).length;
 await until(() => honest.every(n => knows(n) >= (honest.length - 1) * 0.9), 'honest nodes find each other');
 say(`every honest node knows at least 90% of the other honest nodes`);
 
+const trained = honest.filter(n => n.trained);
+const hostileIds = new Set(all.filter(n => n.hostile).map(n => n.node.id));
+const exposed = n => n.node.usable().filter(d => hostileIds.has(d.id)).length;
+const spared = n => n.node.usable().filter(d => ids.has(d.id)).length;
+const report = () => trained.map(n => `${exposed(n)} hostile and ${spared(n)} honest`).join(', ');
+say(`three trained nodes offer visitors: ${report()}`);
+await until(() => trained.every(n => exposed(n) <= 1), 'hostile nodes are recognised', 400_000);
+say(`after testing their peers they offer: ${report()}`);
+
 const posts = [];
-for (let i = 0; i < POSTS; i++) posts.push({
-  ...(await createPost({ net, bits, text: 'post ' + i })), entry: honest[i % honest.length] });
+const untrained = honest.filter(n => !n.trained);
+for (let i = 0; i < 2 * POSTS; i++) {
+  const group = i < POSTS ? untrained : trained;
+  posts.push({ ...(await createPost({ net, bits, text: 'post ' + i })), group, entry: group[i % group.length] });
+}
 const arrived = post => honest.some(n => !n.stopped && n.texts().includes(post.record.text));
 for (let attempt = 1; attempt <= 4; attempt++) {
   const left = posts.filter(p => !arrived(p));
@@ -83,7 +98,8 @@ for (let attempt = 1; attempt <= 4; attempt++) {
   }
   // A dropped packet leaves no trace, so this deadline is what defines a loss.
   await wait(4000);
-  say(`after ${attempt} ${attempt === 1 ? 'try' : 'tries'}: ${posts.filter(arrived).length} of ${POSTS} posts published`);
+  const count = group => posts.filter(p => p.group === group && arrived(p)).length;
+  say(`after ${attempt} ${attempt === 1 ? 'try' : 'tries'}: ${count(untrained)} of ${POSTS} through untrained nodes, ${count(trained)} of ${POSTS} through trained nodes`);
 }
 const live = posts.filter(arrived).map(p => p.record.text);
 const complete = n => { const have = new Set(n.texts()); return live.every(t => have.has(t)); };
@@ -104,6 +120,6 @@ await again.node.start();
 await until(() => complete(again), 'a restarted empty node recovers');
 say('a restarted, empty node whose honest seeds are gone recovered every post');
 for (const n of [...all, again]) if (!n.stopped) n.stop();
-const ok = live.length >= POSTS * 0.9;
-say(ok ? 'PASS' : `FAIL: only ${live.length} of ${POSTS} posts were published`);
+const ok = live.length >= 2 * POSTS * 0.9;
+say(ok ? 'PASS' : `FAIL: only ${live.length} of ${2 * POSTS} posts were published`);
 process.exit(ok ? 0 : 1);

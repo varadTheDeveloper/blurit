@@ -35,11 +35,11 @@ With 10 people online a blind guess is already right 10% of the time. The delays
 1. **Repeated posts by one recognisable person.** If an attacker sees who is online and can tell that several posts share an author, it can rule people out over time. In the simulation, 4 linked posts identify a part-time visitor 12% of the time, 6 posts 71% and 8 posts 96%. Writing style is enough to link posts. Running your own node all day avoids this particular attack, because you are always online.
 2. **Fake operators.** One person can run many nodes under many names. If 20% of operators are hostile and cooperating, both ends of about 4% of routes are hostile. Operators are grouped by domain and by what they declare, which an attacker can avoid. Pinned nodes (`--anchor`) limit what a lying first node can do, including one that shows each visitor a different node list.
 3. **The web page itself.** The node you visit sends you the code. A dishonest one can send different code. `audit` compares a node's page with your copy, but a node could serve the real page to the auditor and another to you. A saved page or your own node removes this risk.
-4. **Spam.** Each post costs about a second of computing. That slows casual spam. Someone with graphics cards can still flood the board until the rising work requirement makes posting hard for everyone. Accountless systems have no complete answer to this.
+4. **Spam.** Each post costs a puzzle that fills 8 MB of memory, which takes away much of a graphics card's advantage. Someone with enough hardware can still flood the board until the rising work requirement makes posting hard for everyone. Accountless systems have no complete answer to this.
 5. **Deletion is a request.** Honest nodes erase the text and refuse to take it back. Nobody can force a hostile node or a reader to delete a copy.
 6. **Position in the route.** A packet shows how many layers remain, so the first node knows it is first.
 7. **Background tabs.** Browsers slow down hidden tabs, which changes the packet rhythm. It reveals that the tab is hidden, not that you posted.
-8. **Dropped posts.** A hostile stop can throw a packet away without a trace. The page tries up to four routes. With 30% of 60 nodes hostile, one try published 21 of 40 posts and four tries published 36. If the first node is hostile, every try fails, so open a different node.
+8. **Dropped posts.** A hostile stop can throw a packet away without a trace. Nodes send test packets in circles and stop offering stops that lose them, and the page tries up to four routes. With 30% of 60 nodes hostile, nodes that had finished testing published 40 of 40 posts on the first try. Untested nodes published 22 of 40, and 37 after four tries. Testing takes hours in a large network. A last stop that drops only certain texts is not detected by these tests, because it sees the text. If the first node is hostile, every try fails, so open a different node.
 9. **First contact.** A new node trusts its first seed to introduce it to others. If that seed is hostile it can hide the real network. Use two or more seeds from different people.
 10. **Your device.** Malware, a shared screen or a browser extension can read text before it is encrypted.
 
@@ -57,4 +57,4 @@ United States national security systems have their own rules, including FIPS-val
 1. An independent security review of the protocol and code.
 2. At least five operators who do not know each other, in different countries.
 3. Real use by many people at once.
-4. Signed releases, so people can check what they install.
+4. More than one person able to sign releases. One key on one computer is a central point.

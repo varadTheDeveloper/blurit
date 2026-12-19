@@ -2,7 +2,7 @@
 // the page. All nodes run the same code and none has special powers.
 import http from 'node:http';
 import { createHash, createHmac, randomBytes } from 'node:crypto';
-import { WORK, check, publicKey, sign, verified, verifyRecord } from './core.js';
+import { WORK, check, encode, publicKey, sign, verified, verifyRecord } from './core.js';
 import { CELL, MAX_HOPS, cellTag, mixKeys, open } from './cell.js';
 import {
   LIFETIME, addressType, chooseRoute, createDescriptor, createSender, pickOne,
@@ -18,7 +18,8 @@ export const TIMES = {
   cover: 30_000,        // mean gap between this node's own cells
   hop: 30_000,          // mean wait at each hop
   release: 8000,        // how often new records become visible
-  sync: 10_000, refresh: 15 * 60_000, discover: 5 * 60_000, rotate: 4 * 3600_000, sweep: 60_000
+  sync: 10_000, refresh: 15 * 60_000, discover: 5 * 60_000, rotate: 4 * 3600_000, sweep: 60_000,
+  slack: 180_000        // extra time before a test packet counts as lost
 };
 
 function buckets(rate, burst, max = 20_000) {
@@ -55,13 +56,16 @@ export function createNode({
   const failures = new Map();
   const seen = new Map();          // replay tags, kept as long as the keys
   const timers = new Set();
+  const loops = new Map();         // test packets still under way
+  const scores = new Map();        // id -> { ok, bad }
+  let returned = 0;                // when the last test packet came back
   const queued = new Map();        // announcements waiting for a call back
   let keys = [];
   let self = null;
   let active = [];
   const held = [];                 // cells waiting out their delay
   let stopped = true;
-  const stats = { cells: 0, forwarded: 0, delivered: 0, cover: 0, rejected: 0 };
+  const stats = { cells: 0, forwarded: 0, delivered: 0, cover: 0, rejected: 0, returned: 0, lost: 0 };
 
   const visitor = buckets(limits.cellRate ?? 0.5, limits.cellBurst ?? 20);
   const shared = buckets(limits.onionRate ?? 20, limits.onionBurst ?? 200);
@@ -92,6 +96,60 @@ export function createNode({
     id, url: 'http://127.0.0.1:1', family: family ?? 'this-computer', mix: keys[0].pub
   };
   const live = () => [...nodes.values()].filter(d => d.expires > clock());
+
+  // Test packets. Half of this node's cover traffic travels in a circle back to
+  // itself, through two nodes that cannot tell it from a visitor's post. Nodes
+  // that lose such packets are no longer offered to visitors. Every node judges
+  // for itself, so nobody can have another node banned from the network.
+  const score = peer => {
+    const s = scores.get(peer) ?? { ok: 0, bad: 0 };
+    return (s.ok + 2) / (s.ok + s.bad + 2);
+  };
+  const reliable = peer => {
+    const s = scores.get(peer);
+    return !s || s.ok + s.bad < 4 || score(peer) >= 0.6;
+  };
+  // Prefer nodes that have passed tests, so a bad operator gains nothing by
+  // coming back under a new name. Fall back while too few are proven.
+  const usable = () => {
+    const good = live().filter(d => reliable(d.id));
+    const proven = good.filter(d => { const s = scores.get(d.id); return s && s.ok + s.bad >= 4; });
+    const distinct = [];
+    for (const d of proven) if (distinct.length < 5 && !distinct.some(o => related(o, d))) distinct.push(d);
+    return distinct.length === 5 ? proven : good.length ? good : live();
+  };
+  function rate(peer, ok, bad) {
+    // Scores outlive the node, so leaving and returning does not erase them.
+    if (!scores.has(peer) && scores.size >= 5000) scores.delete(scores.keys().next().value);
+    const s = scores.get(peer) ?? { ok: 0, bad: 0 };
+    s.ok += ok;
+    s.bad += bad;
+    // Old results fade, so a repaired node gets another chance.
+    if (s.ok + s.bad > 40) { s.ok /= 2; s.bad /= 2; }
+    scores.set(peer, s);
+  }
+  function mark(route) {
+    if (route.length < 3 || route.at(-1).id !== id) return null;
+    const token = encode(randomBytes(16));
+    const now = clock();
+    loops.set(token, { sent: now, via: route.slice(1, -1).map(h => h.id),
+      until: now + route.reduce((sum, h) => sum + h.delay, 0) + T.slack });
+    return { v: 5, loop: token };
+  }
+  function judge() {
+    const now = clock();
+    for (const [token, loop] of loops) {
+      if (loop.until > now) continue;
+      loops.delete(token);
+      // If nothing sent later came back, this node may simply be offline.
+      if (returned <= loop.sent) continue;
+      stats.lost++;
+      // Blame the less reliable stop more.
+      const doubt = loop.via.map(peer => 1.05 - score(peer));
+      const sum = doubt.reduce((a, b) => a + b, 0);
+      loop.via.forEach((peer, i) => rate(peer, 0, doubt[i] / sum));
+    }
+  }
 
   function learn(d) {
     if (d.id === id) return false;
@@ -127,6 +185,7 @@ export function createNode({
   }
 
   function accept(record) {
+    if (store.settled(record)) return false;
     const item = verifyRecord(record, { net, now: clock(), bits });
     return store.put(item);
   }
@@ -146,7 +205,7 @@ export function createNode({
         try { fresh = accept(record); } catch { stats.rejected++; check(++bad <= 100, 'Peer sends invalid records'); }
         if (fresh && !intake(peer.id, clock())) return;   // try this page again later
         // Signature checks are slow. Let other work run between them.
-        if (++count % 20 === 0) await new Promise(setImmediate);
+        if (++count % 4 === 0) await new Promise(setImmediate);
       }
       const moved = doc.epoch !== cursor.epoch || doc.next > cursor.after;
       cursor = { epoch: doc.epoch, after: doc.next };
@@ -208,8 +267,18 @@ export function createNode({
       await Promise.allSettled(fresh.map(d => call(d.url, d.id)));
     }
     choosePeers();
-    if (live().length) remember(live().map(n => ({ url: n.url, since: since.get(n.id) }))
-      .sort((a, b) => a.since - b.since).slice(0, 200));
+    if (live().length) {
+      // Keep addresses that stopped answering too. After this node itself was
+      // offline, they are the way back.
+      const seen = clock();
+      const now = live().map(n => ({ url: n.url, since: since.get(n.id), seen }))
+        .sort((a, b) => a.since - b.since).slice(0, 150);
+      const urls = new Set(live().map(n => n.url));
+      const gone = known.filter(k => !urls.has(k.url))
+        .sort((a, b) => (b.seen ?? 0) - (a.seen ?? 0)).slice(0, 50);
+      known = [...now, ...gone];
+      remember(known);
+    }
     await Promise.allSettled(active.map(p => announce(p.url)));
   }
 
@@ -259,7 +328,17 @@ export function createNode({
   }
 
   function deliver(payload) {
-    if (payload !== null && typeof payload === 'object' && Object.keys(payload).join() === 'v,report') {
+    const kind = payload !== null && typeof payload === 'object' ? Object.keys(payload).join() : '';
+    if (kind === 'v,loop') {
+      const loop = loops.get(payload.loop);
+      if (!loop) return;
+      loops.delete(payload.loop);
+      returned = clock();
+      stats.returned++;
+      for (const peer of loop.via) rate(peer, 1, 0);
+      return;
+    }
+    if (kind === 'v,report') {
       check(payload.v === 5 && typeof payload.report === 'string');
       store.flag(payload.report);
     } else accept(payload);
@@ -285,9 +364,13 @@ export function createNode({
   // This node's own posts leave inside its constant cover traffic.
   const sender = createSender({
     mean: T.cover, hopMean: T.hop,
-    route: item => chooseRoute([entry(), ...live()], {
-      entry: id, length: MAX_HOPS, last: item?.report ? id : undefined
-    }),
+    route: item => {
+      const circle = !item && self && live().length > 1 && random() < 0.5;
+      return chooseRoute([entry(), ...(circle ? live() : usable())], {
+        entry: id, length: MAX_HOPS, last: circle || item?.report ? id : undefined
+      });
+    },
+    cover: mark,
     send: async cell => { receive(cell); }
   });
 
@@ -346,7 +429,7 @@ export function createNode({
       if (!(who ? reads(who, now) : shared('read', now))) return reply(429, { error: 'Slow down' });
       if (pathname === '/v5/node') return self ? reply(200, self) : reply(404, { error: 'No public address' });
       if (pathname === '/v5/nodes') {
-        const list = live().sort(() => Math.random() - 0.5).slice(0, 255);
+        const list = usable().sort(() => random() - 0.5).slice(0, 255);
         return reply(200, { v: 5, entry: entry(), nodes: self ? [self, ...list] : list });
       }
       if (pathname === '/v5/log') {
@@ -418,6 +501,8 @@ export function createNode({
     id, handler, stats, sync, discover, refresh, rotate, accept,
     descriptor: () => self,
     nodes: live,
+    usable,
+    score,
     peers: () => active,
     keyCount: () => keys.length,
     submit: (payload, extra) => sender.push(payload, extra),
@@ -433,6 +518,7 @@ export function createNode({
       repeat(refresh, T.refresh);
       repeat(rotate, T.rotate);
       repeat(() => {
+        judge();
         const now = clock();
         store.sweep(now);
         for (const [tag, until] of seen) if (until <= now) seen.delete(tag);

@@ -103,7 +103,7 @@ export const withDelays = (route, mean, rnd = random) => route.map(n => ({
 
 // Sends cells on a random clock that never reacts to the user. A real message
 // takes the place of the next dummy, so posting does not change the traffic.
-export function createSender({ route, send, mean = 20_000, hopMean = 30_000, rnd = random,
+export function createSender({ route, send, mean = 20_000, hopMean = 30_000, rnd = random, cover = () => null,
   onSent = () => {}, onError = () => {} }) {
   const queue = [];
   let timer;
@@ -112,8 +112,8 @@ export function createSender({ route, send, mean = 20_000, hopMean = 30_000, rnd
   async function fire() {
     const item = queue.shift() ?? null;
     try {
-      const path = route(item);
-      await send(seal(withDelays(path, hopMean, rnd), item?.payload ?? null));
+      const hops = withDelays(route(item), hopMean, rnd);
+      await send(seal(hops, item ? item.payload : cover(hops)));
       if (item) { item.done = true; onSent(item); }
     } catch (error) {
       if (item) {

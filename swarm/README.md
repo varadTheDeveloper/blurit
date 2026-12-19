@@ -16,16 +16,20 @@ An experimental redesign of Blurit. It runs separately from the live board and d
 | Running a server | A domain, a public IP address and open ports | Any computer with Tor |
 | Network size | 16 linked publishers | Up to 1,000 known nodes, tested with 60 on one computer |
 | Recorded traffic | At risk from future quantum computers | Post-quantum hybrid encryption |
+| Replies | No | Yes, in one-level conversations |
+| Nodes that drop posts | Not detected | Found with test packets and avoided |
 | Time to appear | Seconds | A few minutes. The delay is part of the protection |
 
 ## How a post travels
 
-1. Your page strips invisible tracking characters, makes a one-time key and does about a second of computing to slow down spam.
+1. Your page strips invisible tracking characters, makes a one-time key and solves a puzzle that needs 8 MB of memory, about a second on a normal computer, to slow down spam.
 2. The post goes into a 6.7 KB packet with one encrypted layer for each stop.
 3. Your page already sends such packets at random times, mostly empty. The post takes the place of the next one.
 4. Each stop removes one layer, waits a random time and passes the rest on. Stops belong to different operators when enough exist.
 5. The last stop publishes the post. Nodes copy it from each other and check every signature themselves.
 6. After 48 hours every honest node erases it.
+
+Half of each public node's own dummy packets travel in a circle back to it. If they stop returning, it works out which nodes lose them and stops offering those to visitors.
 
 Reading works differently. Your page downloads the whole board, so the node cannot tell which posts interest you.
 
@@ -39,7 +43,7 @@ docker run -d --name blurit -v blurit:/data -p 127.0.0.1:8800:8800 blurit --tor 
 docker logs blurit
 ```
 
-Or install Node.js 24 or newer and [Tor](https://www.torproject.org/download/tor/), then:
+Or install Node.js 24.7 or newer and [Tor](https://www.torproject.org/download/tor/), then:
 
 ```sh
 npm ci
@@ -78,6 +82,19 @@ node blurit.js hide KEY    # remove one from your node for good
 
 Each operator decides for their own node. Nobody can remove a post from all of them, and you are responsible for what yours shows.
 
+## Check your copy
+
+```sh
+npm ci
+node release.js verify
+```
+
+Every release is signed with this key. Compare it with the one the command prints:
+
+```
+dDe0H9ome3HOonWDKrAp9RBw6dUq9C40x8ofKerWmmk
+```
+
 ## Check a node
 
 ```sh
@@ -103,4 +120,5 @@ npm run stress      # 60 nodes, 30% hostile
 | `net.js`, `tor.js` | Guarded outgoing connections and Tor |
 | `web/`, `page.js` | The page and its reproducible build |
 | `simulate.js` | Attack on the timing design |
+| `release.js` | Signs releases and checks copies |
 | `stress.js` | Large network with hostile nodes |
