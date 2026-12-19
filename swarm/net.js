@@ -41,13 +41,26 @@ async function read(socket, size) {
   }
 }
 
-// Random credentials per request make Tor use a separate circuit for each one.
+// Tor gives each set of credentials its own circuit. One set per destination
+// keeps destinations from being linked to each other. A new circuit for every
+// request would cost a small server more work than all its other tasks.
+const CIRCUIT = 3600_000;
+const circuits = new Map();
+function circuit(host) {
+  const now = Date.now();
+  let c = circuits.get(host);
+  if (!c || c.until <= now) {
+    for (const [name, old] of circuits) if (old.until <= now) circuits.delete(name);
+    circuits.set(host, c = { user: randomBytes(8).toString('hex'), until: now + CIRCUIT });
+  }
+  return c.user;
+}
 export async function socks(proxy, host, port, signal) {
   const socket = await connect(proxy.port, proxy.host, signal);
   try {
     socket.write(Uint8Array.of(5, 1, 2));
     if ((await read(socket, 2))[1] !== 2) throw new Error('SOCKS refused');
-    const user = Buffer.from(randomBytes(8).toString('hex'));
+    const user = Buffer.from(circuit(host));
     socket.write(Buffer.concat([Uint8Array.of(1, 16), user, Uint8Array.of(16), user]));
     if ((await read(socket, 2))[1] !== 0) throw new Error('SOCKS refused');
     const name = Buffer.from(host);

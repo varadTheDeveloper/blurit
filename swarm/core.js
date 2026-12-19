@@ -3,10 +3,10 @@
 // A post belongs to a one-time key made by its author and to nobody else. It
 // names no server. Anyone can check it, any node can carry it, and only the
 // holder of the one-time key can withdraw it.
-import { ed25519 } from '@noble/curves/ed25519.js';
+import { ED25519_TORSION_SUBGROUP, ed25519 } from '@noble/curves/ed25519.js';
 import { argon2id } from '@noble/hashes/argon2.js';
 import { sha256 } from '@noble/hashes/sha2.js';
-import { randomBytes, utf8ToBytes } from '@noble/hashes/utils.js';
+import { concatBytes, hexToBytes, randomBytes, utf8ToBytes } from '@noble/hashes/utils.js';
 
 export { randomBytes, sha256 };
 export const TTL = 48 * 3600_000;
@@ -58,12 +58,36 @@ export function decode(value, size) {
 // Every hash and signature input starts with its own label, so a value made for
 // one purpose can never be replayed as another.
 export const message = (...parts) => utf8ToBytes(JSON.stringify(parts));
-export const sign = (secret, ...parts) => encode(ed25519.sign(message(...parts), secret));
 export const publicKey = secret => encode(ed25519.getPublicKey(secret));
+
+// Node has fast built-in cryptography, which small servers need. Browsers run
+// the JavaScript version. Tests compare the two, since both must always agree.
+export const builtin = globalThis.process?.getBuiltinModule?.('node:crypto');
+const PRIVATE = hexToBytes('302e020100300506032b657004220420');
+const PUBLIC = hexToBytes('302a300506032b6570032100');
+const yOf = bytes => { const y = bytes.slice(); y[31] &= 0x7f; return encode(y); };
+const SMALL_ORDER = new Set(ED25519_TORSION_SUBGROUP.map(hex => yOf(hexToBytes(hex))));
+// The strict rules of the JavaScript version, which OpenSSL does not apply.
+const weakKey = key => SMALL_ORDER.has(yOf(key)) ||
+  (key[0] >= 0xed && (key[31] & 0x7f) === 0x7f && key.subarray(1, 31).every(b => b === 0xff));
+
+export function signBytes(secret, bytes, node = builtin) {
+  if (!node) return ed25519.sign(bytes, secret);
+  const key = node.createPrivateKey({ key: concatBytes(PRIVATE, secret), format: 'der', type: 'pkcs8' });
+  return new Uint8Array(node.sign(null, bytes, key));
+}
+export function verifyBytes(sig, bytes, key, node = builtin) {
+  try {
+    if (!node) return ed25519.verify(sig, bytes, key, { zip215: false });
+    return !weakKey(key) && node.verify(null, bytes,
+      { key: concatBytes(PUBLIC, key), format: 'der', type: 'spki' }, sig);
+  } catch { return false; }
+}
+export const sign = (secret, ...parts) => encode(signBytes(secret, message(...parts)));
 
 export function verified(key, sig, ...parts) {
   try {
-    return ed25519.verify(decode(sig, 64), message(...parts), decode(key, 32), { zip215: false });
+    return verifyBytes(decode(sig, 64), message(...parts), decode(key, 32));
   } catch { return false; }
 }
 
@@ -118,11 +142,10 @@ function zeroBits(hash) {
 // Each attempt fills 8 MiB of memory, which graphics cards are poor at. Node has
 // a fast built-in version. Browsers run the same function in JavaScript.
 const MEMORY = 8192;
-const native = globalThis.process?.getBuiltinModule?.('node:crypto')?.argon2Sync;
-export function puzzle(bytes, builtin = native) {
+export function puzzle(bytes, argon2 = builtin?.argon2Sync) {
   const salt = bytes.subarray(0, 16);
-  return builtin
-    ? builtin('argon2id', { message: bytes, nonce: salt, parallelism: 1, tagLength: 32, memory: MEMORY, passes: 1 })
+  return argon2
+    ? argon2('argon2id', { message: bytes, nonce: salt, parallelism: 1, tagLength: 32, memory: MEMORY, passes: 1 })
     : argon2id(bytes, salt, { t: 1, m: MEMORY, p: 1, dkLen: 32 });
 }
 

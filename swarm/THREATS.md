@@ -41,7 +41,8 @@ With 10 people online a blind guess is already right 10% of the time. The delays
 7. **Background tabs.** Browsers slow down hidden tabs, which changes the packet rhythm. It reveals that the tab is hidden, not that you posted.
 8. **Dropped posts.** A hostile stop can throw a packet away without a trace. Nodes send test packets in circles and stop offering stops that lose them, and the page tries up to four routes. With 30% of 60 nodes hostile, nodes that had finished testing published 40 of 40 posts on the first try. Untested nodes published 22 of 40, and 37 after four tries. Testing takes hours in a large network. A last stop that drops only certain texts is not detected by these tests, because it sees the text. If the first node is hostile, every try fails, so open a different node.
 9. **First contact.** A new node trusts its first seed to introduce it to others. If that seed is hostile it can hide the real network. Use two or more seeds from different people.
-10. **Your device.** Malware, a shared screen or a browser extension can read text before it is encrypted.
+10. **Home nodes over Tor.** A node you contact can tell that requests within the same hour came from one visitor, because they share a Tor circuit. It cannot tell who or where you are. Other nodes cannot link you to it.
+11. **Your device.** Malware, a shared screen or a browser extension can read text before it is encrypted.
 
 ## Cryptography
 

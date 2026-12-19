@@ -267,7 +267,7 @@ test('malformed requests never crash a node', async t => {
   assert.equal((await fetch(a.url + '/v5/node')).status, 200);
 });
 
-test('traffic through Tor uses SOCKS with a fresh circuit and no local DNS', async t => {
+test('traffic through Tor uses SOCKS, one circuit per destination and no local DNS', async t => {
   const seen = [];
   const proxy = netModule.createServer(socket => {
     let step = 0;
@@ -286,9 +286,11 @@ test('traffic through Tor uses SOCKS with a fresh circuit and no local DNS', asy
   t.after(() => proxy.close());
   const request = createRequest({ proxy: { host: '127.0.0.1', port: proxy.address().port } });
   const onion = 'http://' + 'b'.repeat(56) + '.onion';
-  for (let i = 0; i < 2; i++) assert.equal((await request(onion, '/v5/node')).toString(), 'ok');
+  const other = 'http://' + 'c'.repeat(56) + '.onion';
+  for (const url of [onion, onion, other]) assert.equal((await request(url, '/v5/node')).toString(), 'ok');
   assert.equal(seen[0].host, 'b'.repeat(56) + '.onion');
-  assert.notEqual(seen[0].user, seen[1].user);
+  assert.equal(seen[0].user, seen[1].user);
+  assert.notEqual(seen[0].user, seen[2].user);
 });
 
 test('the page is reproducible and the portable copy is sealed', async () => {

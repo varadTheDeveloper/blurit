@@ -76,6 +76,7 @@ Use the same `--family` on every node you own. It tells visitors not to treat yo
 ## Moderate your node
 
 ```sh
+node blurit.js status      # what your node is doing
 node blurit.js flagged     # posts people reported on your node
 node blurit.js hide KEY    # remove one from your node for good
 ```

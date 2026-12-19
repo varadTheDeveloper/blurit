@@ -4,6 +4,7 @@ import { chmodSync, existsSync, mkdirSync, readFileSync, renameSync, writeFileSy
 import { createServer } from 'node:http';
 import { createHash, randomBytes, timingSafeEqual } from 'node:crypto';
 import { join, resolve } from 'node:path';
+import { stop as stopBuilder } from 'esbuild';
 import { createNode, listen } from './node.js';
 import { createRequest } from './net.js';
 import { openStore } from './store.js';
@@ -15,6 +16,7 @@ const HELP = `Blurit node
 
   node blurit.js                       run a node on this computer
   node blurit.js --url https://HOST    run a public node behind an HTTPS proxy
+  node blurit.js status                show what the running node is doing
   node blurit.js flagged               list reported posts on the running node
   node blurit.js hide KEY              hide a post on the running node
   node blurit.js fingerprint           print the hash of each page file
@@ -64,7 +66,7 @@ async function main() {
     writeFileSync(file, html, { flag: 'wx' });
     return console.log(`Saved ${file}\nSHA-256 ${digest(html)}`);
   }
-  if (command === 'flagged' || command === 'hide') {
+  if (['status', 'flagged', 'hide'].includes(command)) {
     const { port: control, token } = JSON.parse(readFileSync(join(dir, 'control.json'), 'utf8'));
     const response = await fetch(`http://127.0.0.1:${control}/${command}${args[0] ? '/' + args[0] : ''}`,
       { method: command === 'hide' ? 'POST' : 'GET', headers: { Authorization: token } });
@@ -128,10 +130,12 @@ async function main() {
     writeFileSync(knownFile + '.tmp', JSON.stringify(list), { mode: 0o600 });
     renameSync(knownFile + '.tmp', knownFile);
   };
+  const assets = await loadPage();
+  await stopBuilder();   // the page is built once, so its builder need not stay in memory
   const node = createNode({
     known, remember,
     net: o.network, secret, store, request, url, family: o.family, seeds: o.seed,
-    onion: tor?.onion ?? null, assets: await loadPage(), trustProxy: Boolean(o.url), local: o.local,
+    onion: tor?.onion ?? null, assets, trustProxy: Boolean(o.url), local: o.local,
     config: { anchors: o.anchor }, log: message => console.error(message)
   });
   const server = await listen(node, port, o.bind);
@@ -142,6 +146,10 @@ async function main() {
   const control = createServer((req, res) => {
     const send = (status, value) => res.writeHead(status).end(value);
     if (!timingSafeEqual(hash(req.headers.authorization ?? ''), hash(token))) return send(401, '');
+    if (req.method === 'GET' && req.url === '/status') return send(200, JSON.stringify({
+      posts: store.size(), nodes: node.nodes().length, offered: node.usable().length,
+      peers: node.peers().length, ...node.stats
+    }));
     if (req.method === 'GET' && req.url === '/flagged') return send(200, JSON.stringify(
       store.flagged().map(({ key, at, text }) => ({ key, at: new Date(at).toISOString(), text })), null, 2));
     if (req.method === 'POST' && /^\/hide\/[A-Za-z0-9_-]{43}$/.test(req.url))

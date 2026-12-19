@@ -1,7 +1,9 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { BUCKET, TTL, clean, createPost, createRemoval, encode, parseReceipt, personal, publicKey, puzzle, randomBytes, verifyRecord } from './core.js';
-import { CELL, MAX_HOPS, PAYLOAD, cellTag, mixKeys, open, seal } from './cell.js';
+import { BUCKET, TTL, clean, createPost, createRemoval, encode, parseReceipt, personal, publicKey, puzzle, randomBytes, signBytes, verifyBytes, verifyRecord } from './core.js';
+import { ed25519, ED25519_TORSION_SUBGROUP } from '@noble/curves/ed25519.js';
+import { ml_kem768_x25519 as kem } from '@noble/post-quantum/hybrid.js';
+import { CELL, MAX_HOPS, PAYLOAD, cellTag, fast, mixKeys, open, seal } from './cell.js';
 import { addressType, chooseRoute, createDescriptor, createSender, operators, verifyDescriptor, LIFETIME } from './route.js';
 import { openStore } from './store.js';
 import { createRequest, isPublic } from './net.js';
@@ -294,4 +296,57 @@ test('thousands of random changes are never accepted and never hang', async () =
     assert.throws(() => verify(copy), undefined, field);
   }
   assert.ok(tried > 5000);
+});
+
+test('built-in and JavaScript signatures always agree', () => {
+  const both = (sig, bytes, key) => {
+    const [a, b] = [verifyBytes(sig, bytes, key), verifyBytes(sig, bytes, key, null)];
+    assert.equal(a, b, Buffer.from(key).toString('hex'));
+    return a;
+  };
+  for (let i = 0; i < 60; i++) {
+    const secret = randomBytes(32);
+    const key = ed25519.getPublicKey(secret);
+    const bytes = randomBytes(i);
+    const sig = signBytes(secret, bytes);
+    assert.deepEqual(sig, signBytes(secret, bytes, null));
+    assert.equal(both(sig, bytes, key), true);
+    for (const [target, at] of [[sig, i], [key, i % 32]]) {
+      const bad = target.slice();
+      bad[at] ^= 1 << (i % 8);
+      assert.equal(target === sig ? both(bad, bytes, key) : both(sig, bytes, bad), false);
+    }
+    // The same signature with S + L is a second spelling and must be refused.
+    const order = 2n ** 252n + 27742317777372353535851937790883648493n;
+    let n = BigInt('0x' + Buffer.from(sig.slice(32)).reverse().toString('hex')) + order;
+    const twin = sig.slice();
+    for (let j = 32; j < 64; j++) { twin[j] = Number(n & 255n); n >>= 8n; }
+    assert.equal(both(twin, bytes, key), false);
+  }
+  // Weak and oddly spelled keys, with the signature that fools lenient checkers.
+  const zero = new Uint8Array(64);
+  zero[0] = 1;
+  const odd = [0xed, 0xee, 0xff].flatMap(first => [0x7f, 0xff].map(last => {
+    const key = new Uint8Array(32).fill(0xff);
+    key[0] = first;
+    key[31] = last;
+    return key;
+  }));
+  for (const key of [...ED25519_TORSION_SUBGROUP.map(h => Uint8Array.from(Buffer.from(h, 'hex'))), ...odd])
+    for (let i = 0; i < 20; i++) assert.equal(both(zero, randomBytes(8), key), false);
+});
+
+test('built-in and JavaScript packet encryption always agree', () => {
+  for (let i = 0; i < 25; i++) {
+    const { publicKey: pub, secretKey } = kem.keygen(randomBytes(32));
+    const ready = fast.prepare(secretKey);
+    const a = fast.encapsulate(pub);
+    const b = kem.encapsulate(pub);
+    assert.deepEqual(kem.decapsulate(a.cipherText, secretKey), a.sharedSecret);
+    assert.deepEqual(fast.decapsulate(b.cipherText, ready, pub), b.sharedSecret);
+    const bad = b.cipherText.slice();
+    bad[i * 40] ^= 1;
+    assert.deepEqual(fast.decapsulate(bad, ready, pub), kem.decapsulate(bad, secretKey));
+  }
+  assert.ok(mixKeys().ready, 'this version of Node uses the fast path');
 });
