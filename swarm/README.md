@@ -43,6 +43,8 @@ docker run -d --name blurit -v blurit:/data -p 127.0.0.1:8800:8800 blurit --tor 
 docker logs blurit
 ```
 
+On a minimal Linux without Docker, Node.js may also need the package `libatomic1`.
+
 Or install Node.js 24.7 or newer and [Tor](https://www.torproject.org/download/tor/), then:
 
 ```sh

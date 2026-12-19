@@ -19,6 +19,7 @@ export const TIMES = {
   hop: 30_000,          // mean wait at each hop
   release: 8000,        // how often new records become visible
   sync: 10_000, refresh: 15 * 60_000, discover: 5 * 60_000, rotate: 4 * 3600_000, sweep: 60_000,
+  retry: 5000,          // first wait before offering a refused packet again
   slack: 180_000        // extra time before a test packet counts as lost
 };
 
@@ -65,12 +66,14 @@ export function createNode({
   let active = [];
   const held = [];                 // cells waiting out their delay
   let stopped = true;
-  const stats = { cells: 0, forwarded: 0, delivered: 0, cover: 0, rejected: 0, returned: 0, lost: 0 };
+  const stats = { cells: 0, forwarded: 0, delivered: 0, cover: 0, rejected: 0, refused: 0, returned: 0, lost: 0 };
 
   const visitor = buckets(limits.cellRate ?? 0.5, limits.cellBurst ?? 20);
   const shared = buckets(limits.onionRate ?? 20, limits.onionBurst ?? 200);
-  const hops = buckets(20, 400);
-  const total = buckets(100, 400);
+  // Other nodes pass on many people's packets, so they need far more room than
+  // one visitor. The total keeps a flood within about one processor core.
+  const hops = buckets(limits.hopRate ?? 100, limits.hopBurst ?? 2000);
+  const total = buckets(200, 2000);
   const reads = buckets(limits.readRate ?? 2, limits.readBurst ?? 120);
   const announcements = buckets(0.5, 30);
   const intake = buckets(limits.intakeRate ?? 2, limits.intakeBurst ?? 5000);
@@ -345,7 +348,7 @@ export function createNode({
     stats.delivered++;
   }
 
-  async function pass(next, cell, retry = true) {
+  async function pass(next, cell, tries = 0) {
     if (next === id) return receive(cell);
     // The packet names a key, never an address. Only confirmed nodes receive.
     const node = nodes.get(next);
@@ -357,7 +360,9 @@ export function createNode({
         headers: { 'Content-Type': 'application/octet-stream', ...(self ? { 'Blurit-Node': `${id}.${at}.${proof}` } : {}) } });
       stats.forwarded++;
     } catch {
-      if (retry && !stopped) timer(() => void pass(next, cell, false), 5000);
+      // Busy or briefly offline. Waiting longer each time lets it recover. A
+      // packet that did arrive is recognised there and not handled twice.
+      if (tries < 3 && !stopped) timer(() => void pass(next, cell, tries + 1), T.retry * 3 ** tries * (0.5 + random()));
     }
   }
 
@@ -459,7 +464,10 @@ export function createNode({
       const trusted = peer && nodes.has(peer) && Math.abs(now - Number(at)) < 600_000 &&
         verified(peer, proof, 'blurit/5/hop', id, Number(at), createHash('sha256').update(cell).digest('hex'));
       const allowed = trusted ? hops(peer, now) : who ? visitor(who, now) : shared('cell', now);
-      if (!allowed || !total('all', now)) return reply(429, { error: 'Slow down' });
+      if (!allowed || !total('all', now)) {
+        stats.refused++;
+        return reply(429, { error: 'Slow down' });
+      }
       // Answer first. The reply must not reveal what was inside.
       reply(204, '');
       try { receive(cell); } catch { stats.rejected++; }

@@ -400,3 +400,16 @@ test('a node that loses its connection does not blame the others', async t => {
   offline = false;
   await until(() => a.node.nodes().length === 3, 'it finds them again');
 });
+
+test('packets a busy node refuses arrive later', async t => {
+  const busy = await launch(t, { limits: { hopRate: 4, hopBurst: 1 }, times: { ...times, cover: 600_000 } });
+  const a = await launch(t, { seeds: [busy.url], times: { ...times, cover: 600_000, retry: 400 } });
+  await busy.node.start();
+  await a.node.start();
+  await until(() => a.node.nodes().length === 1 && busy.node.nodes().length === 1, 'the pair');
+  const route = [a.node.descriptor(), busy.node.descriptor()];
+  for (let i = 0; i < 4; i++)
+    await fetch(a.url + '/v5/cell', { method: 'POST', body: seal(withDelays(route, 1), null) });
+  await until(() => busy.node.stats.cover === 4, 'all four packets');
+  assert.ok(busy.node.stats.refused > 0, 'some were refused first');
+});
