@@ -5,7 +5,8 @@
 #   curl -fsSL https://raw.githubusercontent.com/varadTheDeveloper/blurit/swarm-v5/swarm/install.sh | sh
 #
 # Everything lives in ~/.blurit-node. To uninstall, stop the node and delete
-# that folder.
+# that folder. On a server without a screen the node runs in the background as
+# a service of your own user: ~/.config/systemd/user/blurit.service
 set -eu
 
 RELEASE_KEY=dDe0H9ome3HOonWDKrAp9RBw6dUq9C40x8ofKerWmmk
@@ -33,8 +34,14 @@ main() {
       T=macos-aarch64 TH=cad68d130daeaa24a10a6dd3c42174f5c20cbc0a91e84a9e0a88422fafebf0c8 ;;
     *) fail "this computer is not supported yet" ;;
   esac
-  command -v curl >/dev/null || fail "please install curl first"
-  command -v tar >/dev/null || fail "please install tar first"
+  missing=
+  for tool in curl tar gzip; do command -v "$tool" >/dev/null || missing="$missing $tool"; done
+  if [ -n "$missing" ]; then
+    how="Install$missing"
+    if command -v dnf >/dev/null; then how="Run: sudo dnf install -y$missing"
+    elif command -v apt-get >/dev/null; then how="Run: sudo apt-get install -y$missing"; fi
+    fail "this computer is missing:$missing. $how. Then run the Blurit command again."
+  fi
   umask 077
   mkdir -p "$DIR"
   W=$(mktemp -d "$DIR/install.XXXXXX")
@@ -100,6 +107,11 @@ CHECK
 export PATH="$DIR/node-$NODE/bin:\$PATH"
 export TOR_BIN="$DIR/tor-$TOR/tor/tor"
 export LD_LIBRARY_PATH="$DIR/tor-$TOR/tor\${LD_LIBRARY_PATH:+:\$LD_LIBRARY_PATH}"
+case "\${1:-}" in
+  start|stop|restart) exec systemctl --user "\$1" blurit ;;
+  log) exec journalctl --user -u blurit -n 50 --no-pager ;;
+  address) exec sed 's|^|http://|' "$DIR/data/tor/onion/hostname" ;;
+esac
 case "\${1:-}" in status|flagged|hide|audit|page|fingerprint) set -- "\$@" ;; *) set -- --tor --open "\$@" ;; esac
 exec node "$DIR/app/blurit.js" --data "$DIR/data" "\$@"
 START
@@ -107,7 +119,52 @@ START
   rm -rf "${W:?}"
   trap - EXIT
   echo
+  if [ -n "${BLURIT_NO_START:-}" ]; then echo "Installed. Start it any time with: $DIR/blurit"; return; fi
+  if background; then service; return; fi
   echo "Installed. Start it any time with: $DIR/blurit"
-  [ -n "${BLURIT_NO_START:-}" ] || exec "$DIR/blurit"
+  exec "$DIR/blurit"
+}
+
+# A server has no screen and its terminal closes when you log out.
+background() {
+  [ "$(uname -s)" = Linux ] && [ -z "${DISPLAY:-}${WAYLAND_DISPLAY:-}" ] &&
+    command -v systemctl >/dev/null && systemctl --user show-environment >/dev/null 2>&1
+}
+
+service() {
+  units="${XDG_CONFIG_HOME:-$HOME/.config}/systemd/user"
+  mkdir -p "$units"
+  cat > "$units/blurit.service" <<UNIT
+[Unit]
+Description=Blurit node
+
+[Service]
+ExecStart="$DIR/blurit" --no-open ${BLURIT_ARGS:-}
+Restart=always
+RestartSec=30
+
+[Install]
+WantedBy=default.target
+UNIT
+  systemctl --user daemon-reload
+  systemctl --user enable blurit >/dev/null 2>&1
+  systemctl --user restart blurit
+  stays=yes
+  loginctl enable-linger "$(id -un)" 2>/dev/null || stays=no
+  echo "No screen found, so your node runs in the background. Connecting to Tor..."
+  i=0
+  until curl -fsS -m 3 -o /dev/null http://127.0.0.1:8800/v5/node 2>/dev/null; do
+    i=$((i + 1))
+    [ "$i" -lt 240 ] || fail "the node did not start. See: $DIR/blurit log"
+    sleep 1
+  done
+  echo
+  echo "Your node is running. Open this address in Tor Browser on any computer:"
+  echo "  $("$DIR/blurit" address)"
+  echo
+  echo "Check it:  $DIR/blurit status"
+  echo "Stop it:   $DIR/blurit stop"
+  echo "Start it:  $DIR/blurit start"
+  [ "$stays" = yes ] || echo "To keep it running after you log out, run: sudo loginctl enable-linger $(id -un)"
 }
 main

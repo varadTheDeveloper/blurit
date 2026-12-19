@@ -49,7 +49,9 @@ irm https://raw.githubusercontent.com/varadTheDeveloper/blurit/swarm-v5/swarm/in
 curl -fsSL https://raw.githubusercontent.com/varadTheDeveloper/blurit/swarm-v5/swarm/install.sh | sh
 ```
 
-Keep the window open while you want your node to run. On Windows, start it again with the desktop shortcut. On Linux or macOS, run `~/.blurit-node/blurit`. Run the install command again to update. To uninstall, close the node and delete `%LOCALAPPDATA%\BluritNode` or `~/.blurit-node`.
+**On a server without a screen,** such as an EC2 instance, use the same Linux command. The node then runs in the background, keeps running after you log out and starts again after a restart. The installer prints an onion address to open in Tor Browser on your own computer. No open ports or firewall changes are needed. Use `~/.blurit-node/blurit` with `status`, `stop`, `start`, `log` or `address`.
+
+**On a normal computer,** keep the window open while you want your node to run. On Windows, start it again with the desktop shortcut. On Linux or macOS, run `~/.blurit-node/blurit`. Run the install command again to update. To uninstall, close the node and delete `%LOCALAPPDATA%\BluritNode` or `~/.blurit-node`.
 
 You can read the script before you run it. The macOS path has not been tested yet.
 
