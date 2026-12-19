@@ -1,6 +1,6 @@
 # Blurit 0.4.0 open networks
 
-This guide covers manual membership. For new sites use [managed discovery](PEERS.md).
+This guide covers manual membership. For automatic two-way links on a fresh VPS see the [guided installer](../INSTALL.md). For one-way follows see [managed discovery](PEERS.md).
 
 Open mode is an explicit, independent follow list. Each operator chooses which publisher keys to trust. There are no central voters, membership approvals or automatic peer additions.
 

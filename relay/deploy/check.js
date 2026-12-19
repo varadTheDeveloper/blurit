@@ -90,8 +90,8 @@ async function main() {
   check('non-root service identity', process.getuid() !== 0);
 
   const common = ['TRUST_FILE', 'DIRECTORY_FILE', 'SEEDS_FILE', 'ENTRY_TOKEN'];
-  const entry = ['ENTRY_PORT', 'LOCAL_PROXY', 'PUBLISHER_URL', 'PUBLIC_CONFIG', 'FRONTEND_ORIGINS'];
-  const publisher = ['PORT', 'ADMIN_KEY', 'RELAY_KEY', 'GATEWAY_KEY', 'SQLITE_FILE', 'DATABASE_URL'];
+  const entry = ['ENTRY_PORT', 'LOCAL_PROXY', 'PUBLISHER_URL', 'PUBLIC_CONFIG', 'FRONTEND_ORIGINS', 'LOCAL_GATEWAY', 'LINK_READS'];
+  const publisher = ['PORT', 'ADMIN_KEY', 'RELAY_KEY', 'GATEWAY_KEY', 'SQLITE_FILE', 'DATABASE_URL','LINK_ACCEPT','LINK_SEED','LINK_BLOCK'];
   const allowed = new Set([...common, ...(role === 'entry' ? entry : publisher)]);
   const env = readEnv(path, allowed);
   const managed = [...common, ...entry, ...publisher, 'PEERS_FILE', 'ONION_ONLY'];
@@ -118,6 +118,13 @@ async function main() {
   const trust = JSON.parse(file(env.TRUST_FILE, 1024 * 1024));
   requireValid(trust && typeof trust === 'object' && !Array.isArray(trust));
   const open = trust.mode === 'open';
+  for (const key of ['LOCAL_GATEWAY','LINK_ACCEPT','LINK_READS'])
+    if (env[key] !== undefined) check(key, open && env[key]==='1');
+  if(env.LINK_SEED) {
+    check('LINK_SEED', open && /^https:\/\/[a-z0-9.-]+$/.test(env.LINK_SEED));
+    origin(env.LINK_SEED);
+  }
+  if(env.LINK_BLOCK) check('LINK_BLOCK',open && /^[a-zA-Z0-9.,_-]+$/.test(env.LINK_BLOCK));
 
   let seeds;
   if (open) {
@@ -198,6 +205,8 @@ async function main() {
           (stat.mode & 0o077) === 0 && stat.nlink === 1);
         accessSync(target, constants.R_OK | constants.W_OK);
       }
+    } else if (env.DATABASE_URL === 'postgresql:///blurit_board?host=/var/run/postgresql&user=blurit-publisher') {
+      check('local PostgreSQL peer authentication',open);
     } else {
       stage = 'PostgreSQL URL or TLS policy';
       const db = new URL(env.DATABASE_URL);

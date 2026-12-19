@@ -1,5 +1,7 @@
 # Blurit 0.5.0 · Connect independent sites
 
+This page covers managed one-way follows. For automatic two-way sharing use the [guided installer](../INSTALL.md) and select **Join Blurit** or **Custom publisher**.
+
 **A is the first site.** It can publish and read its own posts without anyone else. B can start just as independently. B needs one introduction to learn where A lives. No master server registers either site.
 
 **B follows A.** B checks A’s signature and asks A for updates. If A introduces C, B records C as a candidate. Nobody on B visits C automatically. Following is one-way, so A must choose to follow B for B’s posts to appear there. Operators can have different feeds.

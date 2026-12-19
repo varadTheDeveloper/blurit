@@ -11,7 +11,7 @@ const PATH = /^\/relay\/(?:v4\/(?:introductions|identity)|v2\/snapshot\/[A-Za-z0
 const SPECIAL = /(?:^|\.)(?:localhost|local|internal|invalid|test|example|onion|arpa|home|lan|alt|example\.(?:com|net|org))$/;
 const JSON_TYPE = /^application\/json(?:[ \t]*;[ \t]*charset[ \t]*=[ \t]*(?:utf-8|"utf-8"))?$/i;
 
-function isPublicIPv4(address) {
+export function isPublicIPv4(address) {
   if (typeof address !== 'string' || !isIPv4(address)) return false;
   const [a, b, c] = address.split('.').map(Number);
 
@@ -93,6 +93,7 @@ export async function getJSON(base, path, {
   local = false,
   limit = 65536,
   timeout = 5000,
+  post, expectedIP
 } = {}) {
   if (typeof local !== 'boolean' ||
       !Number.isSafeInteger(limit) || limit < 1 ||
@@ -101,11 +102,17 @@ export async function getJSON(base, path, {
   }
 
   const { hostname, port } = destination(base, local);
+  const link = path === '/relay/v3/link';
   const match = typeof path === 'string' && path.length <= 96 && PATH.exec(path);
-  if (!match || match[0] !== path ||
-      (match[1] !== undefined && !Number.isSafeInteger(Number(match[1])))) {
+  if (link ? local : (!match || match[0] !== path || post !== undefined ||
+      (match[1] !== undefined && !Number.isSafeInteger(Number(match[1]))))) {
     throw new TypeError('Invalid relay path');
   }
+  if (expectedIP !== undefined && (local || !isPublicIPv4(expectedIP))) {
+    throw new TypeError('Invalid peer address');
+  }
+  const body = post === undefined ? null : Buffer.from(JSON.stringify(post));
+  if (body && body.length > 4096) throw Error('Link request too large');
 
   return new Promise((resolve, reject) => {
     const deadline = performance.now() + timeout;
@@ -145,7 +152,10 @@ export async function getJSON(base, path, {
             !answers.every(answer => answer?.family === 4 && isPublicIPv4(answer.address))) {
           throw new Error('Unsafe or missing public IPv4 address');
         }
-        address = answers[0].address;
+        if (expectedIP && !answers.some(a => a.address === expectedIP)) {
+          throw Error('Peer address mismatch');
+        }
+        address = expectedIP || answers[0].address;
       }
 
       if (expired()) return;
@@ -154,7 +164,7 @@ export async function getJSON(base, path, {
         hostname,
         port,
         path,
-        method: 'GET',
+        method: body ? 'POST' : 'GET',
         agent: false,
         family: 4,
         autoSelectFamily: false,
@@ -162,6 +172,7 @@ export async function getJSON(base, path, {
         insecureHTTPParser: false,
         headers: {
           Accept: 'application/json',
+          ...(body ? {'Content-Type':'application/json', 'Content-Length':body.length} : {}),
           'Accept-Encoding': 'identity',
           Connection: 'close',
         },
@@ -229,7 +240,7 @@ export async function getJSON(base, path, {
         socket.destroy();
         finish(new Error('Unexpected protocol upgrade'));
       });
-      request.end();
+      request.end(body);
     }
 
     start().catch(finish);

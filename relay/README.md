@@ -1,5 +1,7 @@
 # Blurit 0.5.0
 
+Use the [guided installer](../INSTALL.md) to run a standalone board or automatically share posts with a direct peer on a fresh VPS.
+
 Start with [the quick start](START.md). Use [managed open membership](PEERS.md) or [signed membership](MESH.md) and the [Linux deployment guide](deploy/DEPLOY.md).
 
 ## Single-pair compatibility mode

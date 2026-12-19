@@ -97,6 +97,20 @@ entry-a.example {
 publisher-a.example {
 	import common
 
+	# Auto links. Replace any client-supplied address with the TCP peer's IP.
+	@link {
+		method GET POST
+		expression `{http.request.orig_uri} == "/relay/v3/link"`
+	}
+	handle @link {
+		request_header -Authorization
+		request_header X-Blurit-Address {remote_host}
+		request_body {
+			max_size 4096
+		}
+		import publisher_backend
+	}
+
 	@directory {
 		method GET
 		expression `{http.request.orig_uri} == "/relay/v2/directory"`

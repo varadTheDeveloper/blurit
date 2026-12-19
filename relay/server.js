@@ -7,6 +7,7 @@ import { gatewayRoute, newGatewayKey, openGateway } from './gateway.js';
 import { mountExchange } from './exchange.js';
 import { readBook } from './book-io.js';
 import { loadMesh, meshRoutes } from './mesh.js';
+import { createLinks } from './links.js';
 
 const env = process.env;
 const keyFile = env.RELAY_KEY || 'relay.pem';
@@ -41,6 +42,9 @@ async function start() {
   const pem = readFileSync(keyFile, 'utf8');
   const signer = identity(pem);
   const mesh = await loadMesh();
+  const auto = !!env.LINK_SEED || env.LINK_ACCEPT === '1';
+  if (auto && (mesh?.doc.v !== 3 || mesh.book || env.ONION_ONLY))
+    throw Error('Automatic links require a static open network');
   const token = env.ENTRY_TOKEN;
   if (!/^[a-f0-9]{64}$/.test(token ?? '') || token === env.ADMIN_KEY)
     throw Error('Invalid ENTRY_TOKEN. Use 32 random bytes in lowercase hex distinct from ADMIN_KEY.');
@@ -57,16 +61,28 @@ async function start() {
   if (!Number.isInteger(port) || port < 1 || port > 65535) throw Error('Invalid port');
   const store = await openStore({
     origin: signer.origin,
-    mesh:mesh && {...mesh.doc,fingerprint:mesh.fingerprint},
+    mesh:mesh && {...mesh.doc,fingerprint:mesh.fingerprint,auto},
     peers: peers.map(p => p.origin),
     sqlite: env.SQLITE_FILE,
     postgres: env.DATABASE_URL,
   });
   try {
     await store.sweep(Date.now());
-    const federation=mesh && meshRoutes({doc:mesh.doc,store,origin:signer.origin,pem,managed:!!mesh.book});
+    const federation=mesh && meshRoutes({doc:mesh.doc,store,origin:signer.origin,pem,managed:!!mesh.book,auto});
+    const links=auto && createLinks({
+      doc:mesh.doc, origin:signer.origin, seed:env.LINK_SEED, accept:env.LINK_ACCEPT==='1',
+      blocked:(env.LINK_BLOCK || '').split(',').filter(Boolean),
+      onChange:federation.setPeers
+    });
     const privateGateway = gatewayRoute({gateway,token,store,signer,now:Date.now,directory:mesh?.doc,federation});
-    const exchange=mesh?.book ? app=>mountExchange(app,()=>readBook(env.MANAGED_SITE)) : null;
+    const exchange=mesh?.book ? app=>mountExchange(app,()=>readBook(env.MANAGED_SITE)) : links ? app=>{
+      links.mount(app);
+      // The public reverse proxy does not forward this local diagnostics route.
+      app.get('/relay/v3/status', (req, res) => {
+        if (req.socket.remoteAddress !== '127.0.0.1') return res.sendStatus(403);
+        res.json(links.status());
+      });
+    } : null;
     const app = createApp({ store, signer, adminKey, privateGateway, federation, exchange });
     const server = app.listen(port, '127.0.0.1');
     await once(server, 'listening');
@@ -89,6 +105,23 @@ async function start() {
       tick();
     }
     for (const peer of peers) schedule(peer.origin, () => federation ? federation.sync(peer) : pull(peer, store), 15000);
+    if (links) {
+      schedule('Link renewal',()=>links.tick(),10000);
+      schedule('Direct feed sync',async()=>{
+        const queue=links.peers();
+        // Bound network I/O and snapshot memory on small machines.
+        async function worker() {
+          while(!stopping && queue.length) {
+            const peer=queue.shift();
+            try {
+              const source = await federation.sync(peer);
+              if (source === peer.origin) links.recordSync(peer);
+            } catch { /* retry on the next poll */ }
+          }
+        }
+        await Promise.all([worker(),worker(),worker()]);
+      },15000);
+    }
     schedule('Expiry cleanup', () => store.sweep(Date.now()), 60000);
     async function shutdown() {
       if (stopping) return;

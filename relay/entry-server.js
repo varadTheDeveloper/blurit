@@ -23,7 +23,8 @@ const routes = mesh?.book ? await siteProfile(mesh.book) : mesh ? {
   directory: mesh.doc,
   trust: mesh.trust,
   preferred: member.entry,
-  onion: env.ONION_ONLY === '1'
+  onion: env.ONION_ONLY === '1',
+  readPeers: mesh.doc.v === 3 && env.LINK_READS === '1'
 } : null;
 if (typeof config !== 'string' || Buffer.from(config, 'base64').length !== 76 ||
     Buffer.from(config, 'base64').toString('base64') !== config) {
@@ -48,7 +49,8 @@ const assets = new Map([
 const app = createEntry({
   assets,
   token,
-  gateway: mesh?.book ? 'http://127.0.0.1:' + Number(env.MANAGED_PORT) + '/gateway' : gateway,
+  gateway: mesh?.book ? 'http://127.0.0.1:' + Number(env.MANAGED_PORT) + '/gateway'
+    : env.LOCAL_GATEWAY === '1' && mesh?.doc.v === 3 ? 'http://127.0.0.1:8787/gateway' : gateway,
   size: 4224,
   localProxy: env.LOCAL_PROXY === '1',
   onionOnly: env.ONION_ONLY === '1',

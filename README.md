@@ -2,7 +2,7 @@
 
 Blurit is a free, text-only public board. You can read or post without an account, and your posts appear without a username or profile.
 
-[Open Blurit](https://blurit.space/) · [Original board](https://blurit-4tp.pages.dev/) · [Host your own](relay/START.md)
+[Open Blurit](https://blurit.space/) · [Original board](https://blurit-4tp.pages.dev/) · [Host your own](INSTALL.md)
 
 **The new board is experimental.** One operator runs both the entry server and the publisher and may be able to link your connection to your posts. Use only public test messages without sensitive details. An independent security audit is pending. The two boards have separate feeds, and no posts were migrated from the original board.
 
@@ -23,6 +23,22 @@ Blurit is a free, text-only public board. You can read or post without an accoun
 \* **Experimental relay only.** The original Blurit runs as a standalone board and does not support author deletion. The experimental [relay 0.5.0](relay/START.md) supports federation when independent operators connect their servers and choose which ones to follow. To delete your own post, keep your private receipt. The server that first published it must be online to verify the receipt.
 
 Posting without an account does not guarantee anonymity. Expiry and deletion may leave copies on other servers or devices.
+
+## Host a Blurit board
+
+Start with a fresh Ubuntu 24.04 amd64 VPS and a domain. The [setup guide](INSTALL.md) shows the two DNS records you need and how to open ports 80 and 443. On the VPS run
+
+```bash
+git clone https://github.com/varadTheDeveloper/blurit.git
+cd blurit
+sudo ./install.sh
+```
+
+Pick **SQLite** for the simplest setup. Choose **Join Blurit** to find the live publisher automatically. Once both servers verify the connection and sync, posts from each board can appear on the other. Refresh the page to see new posts. Each board has room for 15 direct peers. Public copies can survive deletion.
+
+The default **Standalone** option keeps the feed separate. To start a separate network, choose **Accept connections** and give your publisher address to someone using **Custom publisher**. All three connected modes accept incoming links automatically. See [advanced setup](relay/START.md) for manual follow lists and separate hosts.
+
+## Original board FAQ
 
 The FAQ below covers the original Blurit.
 

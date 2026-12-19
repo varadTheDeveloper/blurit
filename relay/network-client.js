@@ -15,12 +15,22 @@ function randomIndex(length) {
   return values[0] % length
 }
 
-async function validateRead(result, doc, now, watermarks, policy) {
+async function validateRead(result, doc, now, watermarks, policy, readPeers) {
   if (!result || result.version !== doc.version || !Array.isArray(result.posts) ||
       result.posts.length > 10 || typeof result.more !== 'boolean') {
     throw Error('Invalid read response')
   }
   const approved = new Set(doc.nodes.map(n => n.origin))
+  // Only the configured publisher can delegate additional read origins inside
+  // the authenticated OHTTP response. Never add routes or change write targets.
+  if (readPeers && doc.v === 3 && !policy && result.readOrigins !== undefined) {
+    const extra = result.readOrigins
+    if (!Array.isArray(extra) || extra.length + approved.size > 16 ||
+        extra.some(id => typeof id !== 'string' || !/^[A-Za-z0-9_-]{43}$/.test(id))) {
+      throw Error('Invalid read origins')
+    }
+    for (const id of extra) approved.add(id)
+  }
   const posts = await Promise.all(
     (await selectedPosts(result.posts, approved, policy)).map(item => verifyProof(item, doc.network, approved, now))
   )
@@ -42,7 +52,7 @@ async function validateRead(result, doc, now, watermarks, policy) {
 export async function createNetworkClient({
   directory, trust, preferred, seeds, policy, send = exchange, clock = Date.now,
   onChange = () => {}, onion = false, requireRead = true,
-  allowSwitch = () => false, watermarks = new Map(), failed = new Map()
+  allowSwitch = () => false, watermarks = new Map(), failed = new Map(), readPeers = false
 }) {
   const doc = await verifyDirectory(structuredClone(directory), trust, clock())
   const { nodes, network, version } = doc
@@ -136,7 +146,7 @@ export async function createNetworkClient({
           const result = await send({ ...body }, node.config, node.entry + '/ohttp')
           const received = checkTime()
           if (read) {
-            const page = await validateRead(result, doc, received, watermarks, policy)
+            const page = await validateRead(result, doc, received, watermarks, policy, readPeers === true && !onion)
             checkTime()
             ready = true
             needsRead = false

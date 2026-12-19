@@ -26,11 +26,24 @@ export async function loadMesh(env=process.env) {
   return {trust,doc,fingerprint};
 }
 
-export function meshRoutes({doc,store,origin,pem,now=Date.now,managed=false}) {
+export function meshRoutes({doc,store,origin,pem,now=Date.now,managed=false,auto=false,get=getJSON}) {
   const {network,nodes}=doc;
   const authorized=new Set(nodes.map(n=>n.origin));
   // One signature-only tree per publisher. Plaintext always comes from storage.
   const indexes=new Map();
+  // Dynamic members are eligible for reads only. Keep the pinned routing
+  // directory unchanged so a newcomer cannot become a browser's entry.
+  let readOrigins=[];
+  function setPeers(cards) {
+    if(!auto || managed || doc.v!==3 || !nodes.every(n=>cards.some(c=>c.origin===n.origin)))
+      throw Error('Cannot replace pinned publishers');
+    const ids=cards.map(c=>c.origin);
+    store.setSources(ids);
+    authorized.clear();
+    for(const id of ids) authorized.add(id);
+    for(const id of indexes.keys()) if(!authorized.has(id)) indexes.delete(id);
+    readOrigins=ids.filter(id=>!nodes.some(n=>n.origin===id));
+  }
   const fresh=(head,time)=>head.issued<=time && time-head.issued<120000;
 
   function remember(source,head,leaves) {
@@ -112,7 +125,7 @@ export function meshRoutes({doc,store,origin,pem,now=Date.now,managed=false}) {
     const options={network,origin:node.origin};
     for(const candidate of choices) {
       try {
-        const fetchPart=path=>getJSON(candidate.url,path,{
+        const fetchPart=path=>get(candidate.url,path,{
           local:candidate.url.startsWith('http://127.0.0.1:'),limit:4*1024*1024,timeout:6000
         });
         let copy;
@@ -126,7 +139,7 @@ export function meshRoutes({doc,store,origin,pem,now=Date.now,managed=false}) {
           const full=await fetchPart('/relay/v2/snapshot/'+node.origin);
           copy=verifySnapshot(full,{...options,now:now()});
         }
-        if(now()>=doc.expires) return;
+        if(now()>=doc.expires || !authorized.has(node.origin)) return;
         if(await store.mergeSnapshot(copy,now())) indexes.delete(node.origin);
         return candidate.origin;
       } catch { /* Try a different approved source. */ }
@@ -161,8 +174,9 @@ export function meshRoutes({doc,store,origin,pem,now=Date.now,managed=false}) {
     } else {
       indexes.clear();
     }
-    return {posts,more:records.length>10};
+    return {posts:posts.filter(p=>authorized.has(p.event.origin)),more:records.length>10,
+      ...(auto ? {readOrigins} : {})};
   }
 
-  return {mount,sync,snapshot,page};
+  return {mount,sync,snapshot,page,setPeers};
 }

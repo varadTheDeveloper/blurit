@@ -23,7 +23,8 @@ export async function openStore({ sqlite, postgres, origin, peers, mesh }) {
   check(validOrigin(origin), 'Invalid origin');
   // Revoking a peer stops displaying its posts even before the next sweep.
   const sources = peers === undefined ? null : [origin, ...peers];
-  const allowed = sources ? ' AND origin IN (' + sources.map(() => '?').join(',') + ')' : '';
+  const placeholders = () => sources ? ' AND origin IN (' + sources.map(() => '?').join(',') + ')' : '';
+  let allowed = placeholders();
   const fresh = mesh ? ' AND (origin=? OR origin IN (SELECT source FROM rb2_heads WHERE issued>? AND issued<=?))' : '';
   const filterArgs = now => [...(sources || []), ...(mesh ? [origin,now-120000,now] : [])];
   const db = isPg
@@ -167,6 +168,12 @@ export async function openStore({ sqlite, postgres, origin, peers, mesh }) {
   }
 
   return {
+    setSources(ids) {
+      check(mesh?.v===3 && mesh.auto && Array.isArray(ids) && ids.includes(origin) &&
+        ids.length<=16 && new Set(ids).size===ids.length && ids.every(validOrigin), 'Invalid linked publishers');
+      sources.splice(0,sources.length,...ids);
+      allowed=placeholders();
+    },
     async snapshot(source,now) {
       check(mesh && sources.includes(source),'Unknown origin');
       return run(q=>state(q,source,now),true);
@@ -320,6 +327,7 @@ export async function openStore({ sqlite, postgres, origin, peers, mesh }) {
         await q('DELETE FROM rb1_events WHERE created<=?', [now - TTL]);
         await q('DELETE FROM rb1_seen WHERE expires<=?', [now]);
         if(mesh) await q('DELETE FROM rb2_proofs WHERE expires<=?', [now]);
+        if(mesh?.auto) await q('DELETE FROM rb2_heads WHERE issued<=? AND source NOT IN (SELECT origin FROM rb1_events)', [now-TTL]);
         await q("DELETE FROM rb1_flags WHERE id NOT IN (SELECT id FROM rb1_events WHERE kind='post' AND hidden=0)");
       }, true);
     },

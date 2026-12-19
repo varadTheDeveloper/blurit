@@ -1,6 +1,6 @@
 # Blurit 0.5.0
 
-The board uses the original Blurit interface with a new encrypted transport. This is a local release candidate. The live website, GitHub Pages settings and VPS have not changed.
+The board uses the original Blurit interface with a new encrypted transport. For a fresh Ubuntu VPS use the [guided installer](../INSTALL.md). Its **Join Blurit** option establishes a direct, two-way link with the live publisher when both sides verify the connection and have room. The managed follow lists below are a separate option.
 
 ## Start your own independent site
 
