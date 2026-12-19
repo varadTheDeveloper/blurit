@@ -1,0 +1,6 @@
+# Dedicated Tor instance for the entry operator on Linux.
+# Expose only the entry. Do not route to the publisher or its admin API.
+SocksPort 0
+HiddenServiceDir /var/lib/tor/blurit/
+HiddenServiceVersion 3
+HiddenServicePort 80 127.0.0.1:8790

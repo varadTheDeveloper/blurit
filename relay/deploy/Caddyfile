@@ -1,0 +1,156 @@
+{
+	admin off
+	log {
+		output discard
+	}
+	servers {
+		strict_sni_host on
+	}
+}
+
+(common) {
+	header {
+		Cache-Control "no-store, private"
+		Pragma "no-cache"
+		Referrer-Policy "no-referrer"
+		X-Content-Type-Options "nosniff"
+		X-Frame-Options "DENY"
+		Permissions-Policy "camera=(), microphone=(), geolocation=()"
+		Strict-Transport-Security "max-age=31536000"
+		-Server
+	}
+}
+
+(entry_backend) {
+	reverse_proxy 127.0.0.1:8790 {
+		header_up -Forwarded
+		header_up -X-Forwarded-*
+		header_up -X-Real-IP
+		header_up -True-Client-IP
+		header_up -CF-Connecting-IP
+		header_up -Proxy-Authorization
+		header_up -Authorization
+		header_up -Cookie
+		header_up Host {host}
+		header_up X-Forwarded-For {remote_host}
+		header_up X-Forwarded-Proto https
+		header_up X-Forwarded-Host {host}
+		header_down -Set-Cookie
+	}
+}
+
+(publisher_backend) {
+	reverse_proxy 127.0.0.1:8787 {
+		header_up -Forwarded
+		header_up -X-Forwarded-*
+		header_up -X-Real-IP
+		header_up -True-Client-IP
+		header_up -CF-Connecting-IP
+		header_up -Proxy-Authorization
+		header_up -Cookie
+		header_up Host {host}
+		header_down -Set-Cookie
+	}
+}
+
+# Install only this site block on the entry host.
+entry-a.example {
+	import common
+
+	@assets {
+		method GET HEAD
+		expression `{http.request.orig_uri} in ["/", "/app.js", "/style.css"]`
+	}
+
+	@directory {
+		method GET OPTIONS
+		expression `{http.request.orig_uri} == "/relay/v2/directory"`
+	}
+
+	@action {
+		method POST OPTIONS
+		expression `{http.request.orig_uri} == "/ohttp"`
+	}
+
+	handle @assets {
+		import entry_backend
+	}
+
+	# The application validates Origin and answers browser preflights.
+	handle @directory {
+		import entry_backend
+	}
+
+	handle @action {
+		request_body {
+			max_size 4224
+		}
+		import entry_backend
+	}
+
+	handle {
+		respond 404
+	}
+}
+
+# Install only this site block on the publisher host.
+publisher-a.example {
+	import common
+
+	@directory {
+		method GET
+		expression `{http.request.orig_uri} == "/relay/v2/directory"`
+	}
+
+	@introductions {
+		method GET
+		expression `{http.request.orig_uri} in ["/relay/v4/introductions", "/relay/v4/identity"]`
+	}
+	@delta {
+		method GET
+		expression `{http.request.orig_uri}.matches("^/relay/v4/delta/[A-Za-z0-9_-]{43}/[0-9]{1,16}$")`
+	}
+
+	@snapshot {
+		method GET
+		expression `{http.request.orig_uri}.matches("^/relay/v2/snapshot/[A-Za-z0-9_-]{43}$")`
+	}
+
+	# Replace these addresses with the paired entry's fixed egress IPs.
+	@gateway {
+		method POST
+		remote_ip 192.0.2.10/32 2001:db8::10/128
+		expression `{http.request.orig_uri} == "/gateway"`
+	}
+
+	handle @directory {
+		request_header -Authorization
+		import publisher_backend
+	}
+
+	handle @introductions {
+		request_header -Authorization
+		import publisher_backend
+	}
+	handle @delta {
+		request_header -Authorization
+		import publisher_backend
+	}
+	handle @snapshot {
+		request_header -Authorization
+		import publisher_backend
+	}
+
+	handle @gateway {
+		# Preserve the application's bearer authentication.
+		request_body {
+			max_size 1MB
+		}
+		import publisher_backend
+	}
+
+	# Reject administration, legacy APIs and alternate URI spellings.
+	handle {
+		respond 404
+	}
+}
