@@ -85,7 +85,7 @@ function describe() {
   $('network-line').textContent = `${plural(others.length, 'node')} · ${plural(count, 'separate operator')}`;
   $('route').textContent = (own() ? 'You are using your own node. ' : '') + (
     count === 0 ? 'No other nodes found yet. Posts stay on this computer.'
-      : hops === 1 ? 'One operator runs every stop, so it could connect your IP address to a post. Open this page in Tor Browser to hide your address.'
+      : hops === 1 ? 'One operator runs every stop, so it could connect your IP address to a post. Using several of its servers only helps if a single one is hacked. Open this page in Tor Browser to hide your address.'
         : hops === 2 ? 'Two operators share each route. One sees your address and the other sees your text. They could connect them by working together.'
           : 'Each post crosses at least three operators. Connecting you to a post would take cooperation between the first and the last, plus a guess based on timing.'
   ) + ' Operators are counted by domain and by what they declare, so one person with many domains can look like several.';

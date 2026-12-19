@@ -13,7 +13,7 @@ Read this before trusting the board with anything sensitive. No outside expert h
 | The last node | The text | Your IP address |
 | Someone who seizes a node | The public board, the node's identity key and its current packet keys | Visitor addresses, which are never stored. Packets recorded more than about 9 hours earlier |
 
-This table needs at least three nodes run by different people. **If one operator runs every stop, that operator can connect an IP address to a post.** The page shows how many separate operators it can see.
+This table needs at least three nodes run by different people. **If one operator runs every stop, that operator can connect an IP address to a post.** The page shows how many separate operators it can see. When there are too few, a route uses several servers of one operator. That limits what one hacked server or one hosting company learns. It does not limit that operator.
 
 ## Measured against a strong attacker
 

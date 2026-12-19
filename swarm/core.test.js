@@ -150,8 +150,31 @@ test('routes never use two nodes of one operator', () => {
     ends.add(route[2].id);
   }
   assert.equal(ends.size, 4);
-  // Two nodes with one owner give one hop. A longer route would be theatre.
-  assert.equal(chooseRoute(nodes.slice(0, 2), { entry: nodes[0].id }).length, 1);
+  // Too few operators: use more servers of one owner, but still count one owner.
+  const pair = chooseRoute(nodes.slice(0, 2), { entry: nodes[0].id });
+  assert.equal(pair.length, 2);
+  assert.equal(operators(pair), 1);
+});
+
+test('servers of one owner never stand at both ends around a stranger', () => {
+  const own = ['a', 'b', 'c'].map(n => descriptor(`https://${n}.own${n}.net`, { family: 'own' }));
+  const friend = descriptor('https://friend.net');
+  const home = descriptor('https://home.net');
+  // Related to the owner by family and to the friend by domain.
+  const bridge = descriptor('https://two.friend.net', { family: 'own' });
+  const shape = route => route.map(n => n.family === 'own' ? 'o' : n === friend ? 'f' : 'h').join('');
+  const seen = new Set();
+  for (let i = 0; i < 400; i++) {
+    assert.equal(shape(chooseRoute(own, { entry: own[0].id })), 'ooo');
+    seen.add(shape(chooseRoute([...own, friend], { entry: own[0].id })));
+    seen.add(shape(chooseRoute([...own, friend], { entry: friend.id })));
+    assert.equal(shape(chooseRoute([home, ...own], { entry: home.id, length: 4 })), 'hooo');
+    assert.equal(shape(chooseRoute(own, { entry: own[0].id, length: 4, last: own[0].id })), 'oooo');
+    const mixed = chooseRoute([own[0], own[1], friend, bridge], { entry: own[0].id });
+    assert.equal(new Set(mixed.map(n => n.id)).size, mixed.length);
+    if (mixed.includes(friend)) assert.ok(!mixed.includes(bridge));
+  }
+  assert.deepEqual([...seen].sort(), ['foo', 'oof']);
 });
 
 test('a pinned node breaks a route that a lying entry tries to fill', () => {

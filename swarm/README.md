@@ -25,7 +25,7 @@ An experimental redesign of Blurit. It runs separately from the live board and d
 1. Your page strips invisible tracking characters, makes a one-time key and solves a puzzle that needs 8 MB of memory, about a second on a normal computer, to slow down spam.
 2. The post goes into a 6.7 KB packet with one encrypted layer for each stop.
 3. Your page already sends such packets at random times, mostly empty. The post takes the place of the next one.
-4. Each stop removes one layer, waits a random time and passes the rest on. Stops belong to different operators when enough exist.
+4. Each stop removes one layer, waits a random time and passes the rest on. Stops belong to different operators when enough exist. Otherwise several servers of one operator are used, which protects against one hacked server but not against that operator.
 5. The last stop publishes the post. Nodes copy it from each other and check every signature themselves.
 6. After 48 hours every honest node erases it.
 
@@ -81,7 +81,7 @@ node.example.org {
 node blurit.js --url https://node.example.org --seed ADDRESS --family my-name --keep
 ```
 
-Use the same `--family` on every node you own. It tells visitors not to treat your nodes as independent. Two nodes with one owner give no extra privacy, and the page says so.
+Use the same `--family` on every node you own. It tells visitors not to treat your nodes as independent. Two nodes with one owner never hide anything from that owner, and the page counts them as one operator.
 
 ## Moderate your node
 

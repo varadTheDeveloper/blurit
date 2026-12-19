@@ -70,8 +70,11 @@ export function operators(nodes) {
   return groups.length;
 }
 
-// One hop per operator. The route is shorter when the network is too small:
-// two hops owned by one operator would look safer without being safer.
+// Different operators first. Only when there are too few does a route also use
+// more nodes of the same operator. That never hides anything from that operator,
+// and the page says so, but one hacked server then sees only its own part. Such
+// nodes always stand next to each other: one owner at both ends with a stranger
+// between them would be worse than a short route.
 export function chooseRoute(nodes, { entry, length = 3, anchors = [], last, rnd = random }) {
   const start = nodes.find(n => n.id === entry);
   check(start, 'Entry node is unavailable');
@@ -89,6 +92,14 @@ export function chooseRoute(nodes, { entry, length = 3, anchors = [], last, rnd 
     [middle[i], middle[j]] = [middle[j], middle[i]];
   }
   const result = [start, ...middle];
+  const spare = nodes.filter(n => !result.some(r => r.id === n.id));
+  while (result.length < target && spare.length) {
+    const [node] = spare.splice(Math.floor(rnd() * spare.length), 1);
+    const kin = result.flatMap((r, i) => related(r, node) ? [i] : []);
+    // Skip a node that would tie two separate operators together.
+    if (kin.length && kin.at(-1) - kin[0] === kin.length - 1 &&
+        operators(kin.map(i => result[i])) === 1) result.splice(kin.at(-1) + 1, 0, node);
+  }
   if (last && (result.length > 1 || last !== entry)) {
     const end = nodes.find(n => n.id === last);
     check(end, 'Destination is unavailable');
