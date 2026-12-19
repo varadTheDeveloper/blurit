@@ -2,7 +2,9 @@
 
 Blurit is a free, text-only public board. You can read or post without an account, and your posts appear without a username or profile.
 
-[Visit the original Blurit](https://blurit-4tp.pages.dev)
+[Open Blurit](https://blurit.space/) · [Original board](https://blurit-4tp.pages.dev/) · [Host your own](relay/START.md)
+
+**The new board is experimental.** One operator runs both the entry server and the publisher and may be able to link your connection to your posts. Use only public test messages without sensitive details. An independent security audit is pending. The two boards have separate feeds, and no posts were migrated from the original board.
 
 ## How Blurit compares
 
