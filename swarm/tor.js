@@ -22,7 +22,9 @@ export async function startTor({ bin, dir, target, timeout = 180_000, onExit = (
   const port = await freePort();
   const service = join(dir, 'onion');
   const base = ['ClientOnly 1', `SocksPort 127.0.0.1:${port} IsolateSOCKSAuth`,
-    `DataDirectory ${quote(join(dir, 'state'))}`, 'Log notice stdout', 'AvoidDiskWrites 1'];
+    `DataDirectory ${quote(join(dir, 'state'))}`, 'Log notice stdout', 'AvoidDiskWrites 1',
+    // Tor stops by itself if this program is killed, so the next start works.
+    `__OwningControllerProcess ${process.pid}`];
   if (target) base.push(`HiddenServiceDir ${quote(service)}`, `HiddenServicePort 80 127.0.0.1:${target}`);
   const file = join(dir, 'torrc');
   const write = lines => writeFileSync(file, lines.join('\n') + '\n', { mode: 0o600 });

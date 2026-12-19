@@ -4,7 +4,7 @@ RUN apt-get update && apt-get install -y --no-install-recommends tor && rm -rf /
 WORKDIR /app
 COPY package.json package-lock.json ./
 RUN npm ci --no-fund --no-audit
-COPY *.js ./
+COPY *.js seeds.json ./
 COPY web ./web
 RUN mkdir /data && chown node /data
 USER node

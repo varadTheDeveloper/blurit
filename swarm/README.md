@@ -35,26 +35,34 @@ Reading works differently. Your page downloads the whole board, so the node cann
 
 ## Run a node at home
 
-With Docker, nothing else is needed:
+One command. It needs no administrator rights, no Docker, no domain and no open ports. It downloads Node.js, Tor and Blurit, checks each one, starts your node and opens the page.
+
+**Windows 10 or 11**, in PowerShell:
+
+```powershell
+irm https://raw.githubusercontent.com/varadTheDeveloper/blurit/swarm-v5/swarm/install.ps1 | iex
+```
+
+**Linux or macOS**, in a terminal:
+
+```sh
+curl -fsSL https://raw.githubusercontent.com/varadTheDeveloper/blurit/swarm-v5/swarm/install.sh | sh
+```
+
+Keep the window open while you want your node to run. On Windows, start it again with the desktop shortcut. On Linux or macOS, run `~/.blurit-node/blurit`. Run the install command again to update. To uninstall, close the node and delete `%LOCALAPPDATA%\BluritNode` or `~/.blurit-node`.
+
+You can read the script before you run it. The macOS path has not been tested yet.
+
+**With Docker instead:**
 
 ```sh
 docker build -t blurit .
-docker run -d --name blurit -v blurit:/data -p 127.0.0.1:8800:8800 blurit --tor --seed ADDRESS
-docker logs blurit
+docker run -d --name blurit -v blurit:/data -p 127.0.0.1:8800:8800 blurit
 ```
 
-On a minimal Linux without Docker, Node.js may also need the package `libatomic1`.
+A new node joins through the addresses in `seeds.json`. They matter only the first time: your node remembers other public nodes and can rejoin through any of them. Use `--seed` to choose your own, or `--no-default-seeds` to start a separate network.
 
-Or install Node.js 24.7 or newer and [Tor](https://www.torproject.org/download/tor/), then:
-
-```sh
-npm ci
-node blurit.js --tor --seed ADDRESS
-```
-
-Open `http://127.0.0.1:8800/`. The log shows your node's onion address, which other people can use as their `--seed`. Leave out `--seed` to start a new network. A seed only matters the first time: your node remembers other public nodes in `data/nodes.json` and can rejoin through any of them.
-
-Posts stay in memory by default, so turning the computer off leaves none on it. A restarted node copies them back from others. Use `--keep` to store them on disk. The first node of a small network should use it.
+Posts stay in memory by default, so turning the computer off leaves none on it. A restarted node copies them back from others. Use `--keep` to store them on disk.
 
 ## Run a public node
 
@@ -104,6 +112,10 @@ dDe0H9ome3HOonWDKrAp9RBw6dUq9C40x8ofKerWmmk
 node blurit.js audit https://node.example.org    # does it serve the real page?
 node blurit.js page https://node.example.org blurit.html    # save the page as one file
 ```
+
+## Help us find problems
+
+See the [guide for security auditors](AUDIT.md) and [how to report a problem privately](SECURITY.md).
 
 ## Develop
 

@@ -1,5 +1,6 @@
 #!/usr/bin/env node
 import { parseArgs } from 'node:util';
+import { spawn } from 'node:child_process';
 import { chmodSync, existsSync, mkdirSync, readFileSync, renameSync, writeFileSync } from 'node:fs';
 import { createServer } from 'node:http';
 import { createHash, randomBytes, timingSafeEqual } from 'node:crypto';
@@ -25,7 +26,9 @@ const HELP = `Blurit node
 
 Options
   --network NAME    network name (default: blurit)
-  --seed ADDRESS    a node to start from (repeatable)
+  --seed ADDRESS    a node to start from (repeatable, replaces the built-in list)
+  --no-default-seeds    start a separate network instead of joining the main one
+  --open            open the page in your browser
   --port N          local port (default: 8800)
   --bind ADDRESS    listening address (default: 127.0.0.1)
   --data DIR        keys and settings (default: data)
@@ -46,6 +49,7 @@ async function main() {
       bind: { type: 'string', default: '127.0.0.1' },
       data: { type: 'string', default: 'data' }, family: { type: 'string' },
       anchor: { type: 'string', multiple: true, default: [] }, keep: { type: 'boolean', default: false },
+      'default-seeds': { type: 'boolean', default: true }, open: { type: 'boolean', default: false },
       tor: { type: 'boolean' }, onion: { type: 'boolean', default: true },
       local: { type: 'boolean', default: false }, help: { type: 'boolean', short: 'h' }
     }
@@ -130,15 +134,21 @@ async function main() {
     writeFileSync(knownFile + '.tmp', JSON.stringify(list), { mode: 0o600 });
     renameSync(knownFile + '.tmp', knownFile);
   };
+  // Starting addresses only. Any remembered node works after the first day.
+  const seeds = o.seed.length || !o['default-seeds'] || o.network !== 'blurit' || o.local ? o.seed
+    : JSON.parse(readFileSync(new URL('seeds.json', import.meta.url), 'utf8'));
   const assets = await loadPage();
   await stopBuilder();   // the page is built once, so its builder need not stay in memory
   const node = createNode({
     known, remember,
-    net: o.network, secret, store, request, url, family: o.family, seeds: o.seed,
+    net: o.network, secret, store, request, url, family: o.family, seeds,
     onion: tor?.onion ?? null, assets, trustProxy: Boolean(o.url), local: o.local,
     config: { anchors: o.anchor }, log: message => console.error(message)
   });
-  const server = await listen(node, port, o.bind);
+  const server = await listen(node, port, o.bind).catch(error => {
+    tor?.stop();
+    throw error.code === 'EADDRINUSE' ? Error(`Port ${port} is in use. Is your node already running? Otherwise add --port 8801.`) : error;
+  });
 
   // Moderation stays off the public listener and needs a token from this disk.
   const token = randomBytes(32).toString('hex');
@@ -162,6 +172,12 @@ async function main() {
   chmodSync(controlFile, 0o600);
 
   console.log(`Node ID   ${publicKey(secret)}\nOpen      http://127.0.0.1:${port}/`);
+  if (o.open) {
+    const page = `http://127.0.0.1:${port}/`;
+    const [cmd, args] = process.platform === 'win32' ? ['explorer.exe', [page]]
+      : process.platform === 'darwin' ? ['open', [page]] : ['xdg-open', [page]];
+    spawn(cmd, args, { stdio: 'ignore', detached: true }).on('error', () => {}).unref();
+  }
   if (url) console.log(`Public    ${url}`);
   if (tor?.onion && tor.onion !== url) console.log(`Onion     ${tor.onion}`);
   if (!tor) console.log('Tor is off. Other nodes can see this computer\'s IP address.');
