@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { BUCKET, TTL, clean, createPost, createRemoval, encode, parseReceipt, publicKey, randomBytes, verifyRecord } from './core.js';
+import { BUCKET, TTL, clean, createPost, createRemoval, encode, parseReceipt, personal, publicKey, randomBytes, verifyRecord } from './core.js';
 import { CELL, MAX_HOPS, PAYLOAD, cellTag, mixKeys, open, seal } from './cell.js';
 import { addressType, chooseRoute, createDescriptor, createSender, operators, verifyDescriptor, LIFETIME } from './route.js';
 import { openStore } from './store.js';
@@ -246,4 +246,11 @@ test('outgoing requests refuse private and unexpected destinations', async () =>
   const request = createRequest();
   for (const url of ['http://127.0.0.1:80', 'https://localhost', 'https://metadata.google.internal', 'http://' + 'a'.repeat(56) + '.onion'])
     await assert.rejects(request(url, '/v5/node'), undefined, url);
+});
+
+test('the author is warned about details that identify them', () => {
+  for (const text of ['mail me a.b@site.org', 'call +91 98765 43210', 'find @some_user', 'server 81.2.69.142', 'I live in Pune', 'my name is Sam'])
+    assert.equal(personal(text).length, 1, text);
+  for (const text of ['I feel better today', 'it was 2024-2026, 100% true', 'price 1,250.00', 'meet @ 5', 'version 2.5.1', 'नमस्ते'])
+    assert.deepEqual(personal(text), [], text);
 });

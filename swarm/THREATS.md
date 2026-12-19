@@ -39,7 +39,9 @@ With 10 people online a blind guess is already right 10% of the time. The delays
 5. **Deletion is a request.** Honest nodes erase the text and refuse to take it back. Nobody can force a hostile node or a reader to delete a copy.
 6. **Position in the route.** A packet shows how many layers remain, so the first node knows it is first.
 7. **Background tabs.** Browsers slow down hidden tabs, which changes the packet rhythm. It reveals that the tab is hidden, not that you posted.
-8. **Your device.** Malware, a shared screen or a browser extension can read text before it is encrypted.
+8. **Dropped posts.** A hostile stop can throw a packet away without a trace. The page tries up to four routes. With 30% of 60 nodes hostile, one try published 21 of 40 posts and four tries published 36. If the first node is hostile, every try fails, so open a different node.
+9. **First contact.** A new node trusts its first seed to introduce it to others. If that seed is hostile it can hide the real network. Use two or more seeds from different people.
+10. **Your device.** Malware, a shared screen or a browser extension can read text before it is encrypted.
 
 ## Cryptography
 

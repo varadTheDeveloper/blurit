@@ -41,7 +41,7 @@ function buckets(rate, burst, max = 20_000) {
 }
 
 export function createNode({
-  net, secret, store, request, url = null, family, seeds = [], assets = new Map(), onion = null,
+  net, secret, store, request, url = null, family, seeds = [], known = [], remember = () => {}, assets = new Map(), onion = null,
   trustProxy = false, local = false, bits = WORK, clock = Date.now, times = {}, limits = {},
   config = {}, log = () => {}
 }) {
@@ -50,6 +50,7 @@ export function createNode({
   if (url) addressType(url, local);
   const salt = randomBytes(32);
   const nodes = new Map();         // id -> descriptor confirmed by calling it
+  const since = new Map();         // id -> when this node first confirmed it
   const cursors = new Map();       // id -> { epoch, after }
   const failures = new Map();
   const seen = new Map();          // replay tags, kept as long as the keys
@@ -103,6 +104,7 @@ export function createNode({
       for (const n of nodes.values()) if (site(n.url) === site(d.url) && ++same >= PER_SITE && !local) return false;
     }
     nodes.set(d.id, d);
+    if (!since.has(d.id)) since.set(d.id, clock());
     return true;
   }
   const verify = d => verifyDescriptor(d, { net, now: clock(), local });
@@ -121,7 +123,7 @@ export function createNode({
   function fail(peer) {
     const n = (failures.get(peer) ?? 0) + 1;
     failures.set(peer, n);
-    if (n >= 8) { nodes.delete(peer); cursors.delete(peer); failures.delete(peer); }
+    if (n >= 8) { for (const map of [nodes, since, cursors, failures]) map.delete(peer); }
   }
 
   function accept(record) {
@@ -153,12 +155,18 @@ export function createNode({
     }
   }
 
-  // Keep most peers and replace one each round, so nobody can surround a node
-  // for long. Prefer peers that do not share an operator.
+  // Always keep the three longest-known peers, which an attacker arriving later
+  // cannot push out. Replace one of the others each round. Prefer peers that do
+  // not share an operator.
   function choosePeers() {
     const now = live();
     active = active.map(p => nodes.get(p.id)).filter(p => p && p.expires > clock());
-    if (active.length >= 8) active.splice(Math.floor(random() * active.length), 1);
+    const oldest = [];
+    for (const n of now.toSorted((a, b) => since.get(a.id) - since.get(b.id)))
+      if (oldest.length < 3 && !oldest.some(o => related(o, n))) oldest.push(n);
+    const others = active.filter(p => !oldest.some(o => o.id === p.id)).slice(0, 8 - oldest.length);
+    if (oldest.length + others.length >= 8) others.splice(Math.floor(random() * others.length), 1);
+    active = [...oldest, ...others];
     while (active.length < 8) {
       const rest = now.filter(n => !active.some(a => a.id === n.id));
       if (!rest.length) break;
@@ -174,8 +182,14 @@ export function createNode({
   }
 
   async function discover() {
-    await Promise.allSettled(seeds.filter(s => s !== url && !live().some(n => n.url === s))
-      .map(async s => { await call(s); }));
+    // Seeds only help on the first day. After that any remembered node will do,
+    // so no starting address can lock this node out.
+    const missing = list => list.filter(s => s.url !== url && !live().some(n => n.url === s.url));
+    const old = live().length < 8 ? missing(known).sort(() => random() - 0.5).slice(0, 8) : [];
+    await Promise.allSettled([...missing(seeds.map(s => ({ url: s }))), ...old].map(async s => {
+      const d = await call(s.url);
+      if (s.since < since.get(d.id)) since.set(d.id, s.since);
+    }));
     const source = live().length ? pickOne(live()) : null;
     if (source) {
       const list = await json(source.url, '/v5/nodes', { limit: 1024 * 1024 });
@@ -183,14 +197,19 @@ export function createNode({
       const fresh = [];
       for (const d of list.nodes) {
         try {
+          // Signature checks are slow, so skip what is already known.
+          const have = nodes.get(d?.id);
+          if (d.id === id || (have ? have.issued >= d.issued : fresh.length >= 16)) continue;
           verify(d);
-          if (nodes.has(d.id)) learn(d);
-          else if (d.id !== id) fresh.push(d);
+          if (have) learn(d);
+          else fresh.push(d);
         } catch { /* skip */ }
       }
-      await Promise.allSettled(fresh.slice(0, 16).map(d => call(d.url, d.id)));
+      await Promise.allSettled(fresh.map(d => call(d.url, d.id)));
     }
     choosePeers();
+    if (live().length) remember(live().map(n => ({ url: n.url, since: since.get(n.id) }))
+      .sort((a, b) => a.since - b.since).slice(0, 200));
     await Promise.allSettled(active.map(p => announce(p.url)));
   }
 

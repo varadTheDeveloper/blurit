@@ -83,6 +83,20 @@ export function clean(text) {
   return out;
 }
 
+// Details that point to a person. A hint for the author, never a block: it runs
+// only on the author's device, and no node ever learns that it appeared.
+export function personal(text) {
+  const found = [];
+  if (/[^\s@]+@[^\s@]+\.[^\s@]{2,}/.test(text)) found.push('an email address');
+  if ((text.match(/\+?\d[\d\s().-]{7,}\d/g) ?? []).some(n => n.replace(/\D/g, '').length >= 9))
+    found.push('a phone or account number');
+  if (/(?:^|\s)@[\w.]{3,}/.test(text)) found.push('a username');
+  if (/\b(?:\d{1,3}\.){3}\d{1,3}\b/.test(text)) found.push('an IP address');
+  if (/\b(?:my name is|my (?:school|college|office|address|boss) is|i live (?:in|at|on|near)|i work (?:at|for)|i study (?:at|in))\b/i.test(text))
+    found.push('a detail about your life');
+  return found;
+}
+
 const digestOf = (salt, text) => encode(sha256(message('blurit/5/text', salt, text)));
 
 function workPrefix(net, { key, at, digest }) {

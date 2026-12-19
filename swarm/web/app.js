@@ -1,4 +1,4 @@
-import { BUCKET, TTL, clean, createPost, createRemoval, networkName, parseReceipt, pause, verifyRecord } from '../core.js';
+import { BUCKET, TTL, clean, createPost, createRemoval, networkName, parseReceipt, pause, personal, verifyRecord } from '../core.js';
 import { chooseRoute, createSender, operators, verifyDescriptor } from '../route.js';
 import { MAX_HOPS } from '../cell.js';
 
@@ -22,6 +22,7 @@ let loaded = false;
 let working = false;
 let synced = 0;
 let drift = 0;
+let warned = '';
 
 async function get(path) {
   const response = await fetch(base + path, {
@@ -112,8 +113,8 @@ function mark(item, state) {
   progress();
 }
 
-function dispatch(payload, key, label) {
-  outgoing.set(key, { payload, label, state: 'waiting', at: Date.now() });
+function dispatch(payload, key, label, tries = 1) {
+  outgoing.set(key, { payload, label, tries, state: 'waiting', at: Date.now() });
   sender.push(payload, { key });
   progress();
 }
@@ -127,12 +128,20 @@ function settle(item) {
   refresh();
 }
 
+// A dishonest stop can drop a packet. Try other routes before asking the author.
+// Each route starts at the same node, so retrying shows no one new your address.
+const overdue = out => out.state === 'failed' || (out.state === 'sent' && Date.now() - out.at > 8 * 60_000);
+function resend() {
+  for (const [key, out] of outgoing)
+    if (overdue(out) && out.tries < 4) dispatch(out.payload, key, out.label, out.tries + 1);
+}
+
 function progress() {
   const box = $('sending');
   box.replaceChildren();
   for (const [key, out] of outgoing) {
     const line = document.createElement('div');
-    const late = out.state === 'failed' || (out.state === 'sent' && Date.now() - out.at > 15 * 60_000);
+    const late = overdue(out) && out.tries >= 4;
     line.textContent = late ? `${out.label}: not confirmed. `
       : out.state === 'waiting' ? `${out.label}: waiting for the next packet. keep this page open.`
         : `${out.label}: sent. it appears after a few minutes of random delay.`;
@@ -243,6 +252,11 @@ $('composer').onsubmit = async event => {
     const text = clean(input.value);
     // A wrong clock would mark every post from this device with the same odd time.
     if (Math.abs(drift) > 5 * 60_000) throw Error('Your device clock does not match this node. Correct it, then reload.');
+    const details = personal(text);
+    if (details.length && warned !== text) {
+      warned = text;
+      throw Error(`this seems to contain ${details.join(' and ')}, which could identify you. edit it, or press post again.`);
+    }
     status.textContent = 'preparing…';
     const { record, receipt } = await createPost({ net: config.net, text, bits: config.bits });
     receipts.set(record.key, receipt);
@@ -339,7 +353,7 @@ async function boot() {
   refresh();
   sync();
   sender.start();
-  void loop(async () => { await pull(); update(); progress(); }, 20_000);
+  void loop(async () => { await pull(); update(); resend(); progress(); }, 20_000);
   void loop(loadNodes, 5 * 60_000);
 }
 void boot();

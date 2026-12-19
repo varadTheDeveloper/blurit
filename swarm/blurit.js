@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 import { parseArgs } from 'node:util';
-import { chmodSync, existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
+import { chmodSync, existsSync, mkdirSync, readFileSync, renameSync, writeFileSync } from 'node:fs';
 import { createServer } from 'node:http';
 import { createHash, randomBytes, timingSafeEqual } from 'node:crypto';
 import { join, resolve } from 'node:path';
@@ -117,7 +117,19 @@ async function main() {
   const secret = new Uint8Array(Buffer.from(hex, 'hex'));
   const store = openStore({ file: o.keep ? join(dir, 'board.db') : ':memory:' });
   const url = o.url ?? tor?.onion ?? null;
+  // Addresses of other public nodes, so a restart never depends on one seed.
+  const knownFile = join(dir, 'nodes.json');
+  let known = [];
+  try {
+    known = JSON.parse(readFileSync(knownFile, 'utf8'))
+      .filter(n => typeof n?.url === 'string' && Number.isSafeInteger(n.since)).slice(0, 200);
+  } catch { /* first start, or a damaged file that will be replaced */ }
+  const remember = list => {
+    writeFileSync(knownFile + '.tmp', JSON.stringify(list), { mode: 0o600 });
+    renameSync(knownFile + '.tmp', knownFile);
+  };
   const node = createNode({
+    known, remember,
     net: o.network, secret, store, request, url, family: o.family, seeds: o.seed,
     onion: tor?.onion ?? null, assets: await loadPage(), trustProxy: Boolean(o.url), local: o.local,
     config: { anchors: o.anchor }, log: message => console.error(message)

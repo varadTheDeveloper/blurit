@@ -14,7 +14,7 @@ An experimental redesign of Blurit. It runs separately from the live board and d
 | Can one operator connect your IP address to your text? | Yes. Each entry server sends only to its own publisher | Not when the route has several operators. Yes when one operator runs every stop |
 | Hiding when you post | Requests are sent when you act | Constant random traffic. A post replaces an empty packet |
 | Running a server | A domain, a public IP address and open ports | Any computer with Tor |
-| Network size | 16 linked publishers | Up to 1,000 known nodes, tested with 6 |
+| Network size | 16 linked publishers | Up to 1,000 known nodes, tested with 60 on one computer |
 | Recorded traffic | At risk from future quantum computers | Post-quantum hybrid encryption |
 | Time to appear | Seconds | A few minutes. The delay is part of the protection |
 
@@ -46,7 +46,7 @@ npm ci
 node blurit.js --tor --seed ADDRESS
 ```
 
-Open `http://127.0.0.1:8800/`. The log shows your node's onion address, which other people can use as their `--seed`. Leave out `--seed` to start a new network.
+Open `http://127.0.0.1:8800/`. The log shows your node's onion address, which other people can use as their `--seed`. Leave out `--seed` to start a new network. A seed only matters the first time: your node remembers other public nodes in `data/nodes.json` and can rejoin through any of them.
 
 Posts stay in memory by default, so turning the computer off leaves none on it. A restarted node copies them back from others. Use `--keep` to store them on disk. The first node of a small network should use it.
 
@@ -90,6 +90,7 @@ node blurit.js page https://node.example.org blurit.html    # save the page as o
 ```sh
 npm test
 npm run simulate
+npm run stress      # 60 nodes, 30% hostile
 ```
 
 | File | Job |
@@ -102,3 +103,4 @@ npm run simulate
 | `net.js`, `tor.js` | Guarded outgoing connections and Tor |
 | `web/`, `page.js` | The page and its reproducible build |
 | `simulate.js` | Attack on the timing design |
+| `stress.js` | Large network with hostile nodes |

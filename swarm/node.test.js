@@ -299,3 +299,33 @@ test('a node that nobody can reach yet joins soon after it becomes reachable', a
   open = true;
   await until(() => a.node.nodes().length === 1 && b.node.nodes().length === 1, 'the late join', 1500);
 });
+
+test('a restarted node rejoins although every seed is gone', async t => {
+  const all = await network(t, 4);
+  let saved = [];
+  const before = await launch(t, { seeds: [all[0].url], remember: list => { saved = list; } });
+  await before.node.start();
+  await until(() => saved.length === 4, 'the node remembers others');
+  await Promise.all([before.stop(), all[0].stop()]);
+  const after = await launch(t, { seeds: [all[0].url], known: saved });
+  await after.node.start();
+  await until(() => after.node.nodes().length === 3, 'it finds the others again');
+});
+
+test('newcomers cannot push out the longest-known peers', async t => {
+  let now = Date.now();
+  const a = await launch(t, { clock: () => now });
+  const early = await Promise.all([1, 2, 3].map(() => launch(t)));
+  for (const n of early) await fetch(a.url + '/v5/nodes', { method: 'POST', body: JSON.stringify(n.node.descriptor()) });
+  await until(() => a.node.nodes().length === 3, 'the early nodes');
+  now += 60_000;
+  const crowd = await Promise.all(Array.from({ length: 20 }, () => launch(t)));
+  for (const n of crowd) await fetch(a.url + '/v5/nodes', { method: 'POST', body: JSON.stringify(n.node.descriptor()) });
+  await until(() => a.node.nodes().length === 23, 'the crowd');
+  for (let i = 0; i < 10; i++) {
+    await a.node.discover();
+    const ids = a.node.peers().map(p => p.id);
+    assert.equal(ids.length, 8);
+    for (const n of early) assert.ok(ids.includes(n.node.id));
+  }
+});

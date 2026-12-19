@@ -4,11 +4,14 @@
   "private": true,
   "type": "module",
   "license": "MIT",
-  "engines": { "node": ">=24.0.0" },
+  "engines": {
+    "node": ">=24.0.0"
+  },
   "scripts": {
     "start": "node blurit.js",
     "test": "node --test",
-    "simulate": "node simulate.js"
+    "simulate": "node simulate.js",
+    "stress": "node stress.js"
   },
   "dependencies": {
     "@noble/ciphers": "2.5.0",
