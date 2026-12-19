@@ -1,0 +1,20 @@
+{
+  "name": "blurit-swarm",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "license": "MIT",
+  "engines": { "node": ">=24.0.0" },
+  "scripts": {
+    "start": "node blurit.js",
+    "test": "node --test",
+    "simulate": "node simulate.js"
+  },
+  "dependencies": {
+    "@noble/ciphers": "2.5.0",
+    "@noble/curves": "2.5.0",
+    "@noble/hashes": "2.5.0",
+    "@noble/post-quantum": "0.8.0",
+    "esbuild": "0.28.2"
+  }
+}

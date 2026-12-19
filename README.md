@@ -6,6 +6,8 @@ Blurit is a free, text-only public board. You can read or post without an accoun
 
 **The new board is experimental.** One operator runs both the entry server and the publisher and may be able to link your connection to your posts. Use only public test messages without sensitive details. An independent security audit is pending. The two boards have separate feeds, and no posts were migrated from the original board.
 
+**In development:** [Blurit v5](swarm/README.md) is a separate redesign in which no server owns a post and each post can cross several independent operators. It is not live yet.
+
 ## How Blurit compares
 
 **[Explore all 36 alternatives, selection criteria and sources →](COMPARISON.md)**

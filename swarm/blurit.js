@@ -1,0 +1,164 @@
+#!/usr/bin/env node
+import { parseArgs } from 'node:util';
+import { chmodSync, existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
+import { createServer } from 'node:http';
+import { createHash, randomBytes, timingSafeEqual } from 'node:crypto';
+import { join, resolve } from 'node:path';
+import { createNode, listen } from './node.js';
+import { createRequest } from './net.js';
+import { openStore } from './store.js';
+import { findTor, startTor } from './tor.js';
+import { digest, fingerprints, loadPage, portable } from './page.js';
+import { decode, networkName, publicKey } from './core.js';
+
+const HELP = `Blurit node
+
+  node blurit.js                       run a node on this computer
+  node blurit.js --url https://HOST    run a public node behind an HTTPS proxy
+  node blurit.js flagged               list reported posts on the running node
+  node blurit.js hide KEY              hide a post on the running node
+  node blurit.js fingerprint           print the hash of each page file
+  node blurit.js audit ADDRESS         check that a node serves this exact page
+  node blurit.js page ADDRESS FILE     save the page as one local file
+
+Options
+  --network NAME    network name (default: blurit)
+  --seed ADDRESS    a node to start from (repeatable)
+  --port N          local port (default: 8800)
+  --bind ADDRESS    listening address (default: 127.0.0.1)
+  --data DIR        keys and settings (default: data)
+  --family NAME     same name on every node you own, so routes avoid pairing them
+  --anchor ID       node ID that page visitors should route through (repeatable)
+  --keep            store posts on disk instead of only in memory
+  --tor             require Tor and send every outgoing connection through it
+  --no-tor          do not start Tor
+  --no-onion        use Tor without an onion address
+`;
+
+async function main() {
+  const { values: o, positionals } = parseArgs({
+    allowPositionals: true, allowNegative: true,
+    options: {
+      url: { type: 'string' }, network: { type: 'string', default: 'blurit' },
+      seed: { type: 'string', multiple: true, default: [] }, port: { type: 'string', default: '8800' },
+      bind: { type: 'string', default: '127.0.0.1' },
+      data: { type: 'string', default: 'data' }, family: { type: 'string' },
+      anchor: { type: 'string', multiple: true, default: [] }, keep: { type: 'boolean', default: false },
+      tor: { type: 'boolean' }, onion: { type: 'boolean', default: true },
+      local: { type: 'boolean', default: false }, help: { type: 'boolean', short: 'h' }
+    }
+  });
+  const [command = 'run', ...args] = positionals;
+  if (o.help) return console.log(HELP);
+  networkName(o.network);
+  o.anchor.forEach(a => decode(a, 32));
+  const dir = resolve(o.data);
+  const port = Number(o.port);
+  if (!Number.isInteger(port) || port < 1 || port > 65534) throw Error('Invalid port');
+
+  if (command === 'fingerprint') return console.log(fingerprints(await loadPage()));
+  if (command === 'page') {
+    const [address, file] = args;
+    if (!file) throw Error('Usage: page ADDRESS FILE');
+    const html = portable(await loadPage(), { entry: new URL(address).origin, net: o.network, anchors: o.anchor });
+    writeFileSync(file, html, { flag: 'wx' });
+    return console.log(`Saved ${file}\nSHA-256 ${digest(html)}`);
+  }
+  if (command === 'flagged' || command === 'hide') {
+    const { port: control, token } = JSON.parse(readFileSync(join(dir, 'control.json'), 'utf8'));
+    const response = await fetch(`http://127.0.0.1:${control}/${command}${args[0] ? '/' + args[0] : ''}`,
+      { method: command === 'hide' ? 'POST' : 'GET', headers: { Authorization: token } });
+    if (!response.ok) throw Error('The running node refused this request');
+    return console.log(await response.text());
+  }
+  if (!['run', 'audit'].includes(command)) throw Error('Unknown command. Use --help.');
+
+  mkdirSync(dir, { recursive: true, mode: 0o700 });
+  let tor = null;
+  let closing = false;
+  if (o.tor !== false) {
+    const bin = findTor();
+    if (!bin && o.tor) throw Error('Tor is not installed. Install it or set TOR_BIN.');
+    if (bin) {
+      console.log('Connecting to Tor…');
+      tor = await startTor({
+        bin, dir: join(dir, 'tor'), target: command === 'run' && o.onion ? port : null,
+        onExit: () => {
+          if (closing) return;
+          console.error('Tor stopped. Stopping this node.');
+          process.exit(1);
+        }
+      });
+    }
+  }
+  const request = createRequest({ proxy: tor?.proxy ?? null, allOverTor: o.tor === true, local: o.local });
+
+  if (command === 'audit') {
+    if (!args[0]) throw Error('Usage: audit ADDRESS');
+    const files = await loadPage();
+    let same = true;
+    for (const [path, file] of files) {
+      const body = await request(new URL(args[0]).origin, path, { limit: 4 * 1024 * 1024 });
+      const ok = digest(body) === digest(file.body);
+      same &&= ok;
+      console.log(ok ? 'same     ' : 'DIFFERENT', path);
+    }
+    console.log(same ? 'This node served the expected page.'
+      : 'Do not trust this page. It differs from your copy of the code.');
+    closing = true;
+    process.exit(same ? 0 : 1);
+  }
+
+  const keyFile = join(dir, 'node.key');
+  if (!existsSync(keyFile)) writeFileSync(keyFile, randomBytes(32).toString('hex'), { flag: 'wx', mode: 0o600 });
+  chmodSync(keyFile, 0o600);
+  const hex = readFileSync(keyFile, 'utf8').trim();
+  if (!/^[a-f0-9]{64}$/.test(hex)) throw Error('Invalid node.key');
+  const secret = new Uint8Array(Buffer.from(hex, 'hex'));
+  const store = openStore({ file: o.keep ? join(dir, 'board.db') : ':memory:' });
+  const url = o.url ?? tor?.onion ?? null;
+  const node = createNode({
+    net: o.network, secret, store, request, url, family: o.family, seeds: o.seed,
+    onion: tor?.onion ?? null, assets: await loadPage(), trustProxy: Boolean(o.url), local: o.local,
+    config: { anchors: o.anchor }, log: message => console.error(message)
+  });
+  const server = await listen(node, port, o.bind);
+
+  // Moderation stays off the public listener and needs a token from this disk.
+  const token = randomBytes(32).toString('hex');
+  const hash = value => createHash('sha256').update(value).digest();
+  const control = createServer((req, res) => {
+    const send = (status, value) => res.writeHead(status).end(value);
+    if (!timingSafeEqual(hash(req.headers.authorization ?? ''), hash(token))) return send(401, '');
+    if (req.method === 'GET' && req.url === '/flagged') return send(200, JSON.stringify(
+      store.flagged().map(({ key, at, text }) => ({ key, at: new Date(at).toISOString(), text })), null, 2));
+    if (req.method === 'POST' && /^\/hide\/[A-Za-z0-9_-]{43}$/.test(req.url))
+      return store.hide(req.url.slice(6)) ? send(200, 'Hidden on this node.') : send(404, '');
+    return send(404, '');
+  });
+  await new Promise(ready => control.listen(0, '127.0.0.1', ready));
+  const controlFile = join(dir, 'control.json');
+  writeFileSync(controlFile, JSON.stringify({ port: control.address().port, token }), { mode: 0o600 });
+  chmodSync(controlFile, 0o600);
+
+  console.log(`Node ID   ${publicKey(secret)}\nOpen      http://127.0.0.1:${port}/`);
+  if (url) console.log(`Public    ${url}`);
+  if (tor?.onion && tor.onion !== url) console.log(`Onion     ${tor.onion}`);
+  if (!tor) console.log('Tor is off. Other nodes can see this computer\'s IP address.');
+  const stop = () => {
+    closing = true;
+    node.stop();
+    tor?.stop();
+    server.close();
+    control.close();
+    server.closeAllConnections();
+    store.close();
+    process.exit(0);
+  };
+  process.once('SIGINT', stop);
+  process.once('SIGTERM', stop);
+  await node.start();
+  console.log(`Connected to ${node.nodes().length} node(s).`);
+}
+
+main().catch(error => { console.error(error.message); process.exit(1); });

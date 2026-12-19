@@ -1,0 +1,301 @@
+// Runs real nodes that talk over real loopback connections.
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import http from 'node:http';
+import netModule from 'node:net';
+import { createPost, createRemoval, publicKey, randomBytes } from './core.js';
+import { CELL, seal } from './cell.js';
+import { chooseRoute, withDelays } from './route.js';
+import { createNode } from './node.js';
+import { createRequest } from './net.js';
+import { openStore } from './store.js';
+import { loadPage, portable } from './page.js';
+
+const net = 'test';
+const bits = 6;
+const times = { cover: 150, hop: 20, release: 40, sync: 60, refresh: 60_000, discover: 250, rotate: 600_000, sweep: 60_000 };
+
+async function until(fn, message, limit = 15_000) {
+  const end = Date.now() + limit;
+  while (Date.now() < end) {
+    if (await fn()) return;
+    await new Promise(resolve => setTimeout(resolve, 20));
+  }
+  assert.fail('Timed out: ' + message);
+}
+
+async function launch(t, { seeds = [], open = true, request, ...extra } = {}) {
+  let node;
+  const server = http.createServer((req, res) => node.handler(req, res));
+  await new Promise(resolve => server.listen(0, '127.0.0.1', resolve));
+  const url = 'http://127.0.0.1:' + server.address().port;
+  const store = openStore({ bits });
+  node = createNode({
+    net, bits, secret: randomBytes(32), store, seeds, times, local: true,
+    request: request ?? createRequest({ local: true }), url: open ? url : null, ...extra
+  });
+  let running = true;
+  const stop = async () => {
+    if (!running) return;
+    running = false;
+    node.stop();
+    server.closeAllConnections();
+    await new Promise(resolve => server.close(resolve));
+  };
+  t.after(stop);
+  return { node, store, url, stop, keys: () => store.log(0, Date.now()).items };
+}
+
+async function network(t, size, options) {
+  const first = await launch(t, options);
+  const rest = await Promise.all(Array.from({ length: size - 1 }, () => launch(t, { ...options, seeds: [first.url] })));
+  const all = [first, ...rest];
+  await Promise.all(all.map(n => n.node.start()));
+  await until(() => all.every(n => n.node.nodes().length === size - 1), 'every node finds every other');
+  return all;
+}
+
+async function visit(entry, payload) {
+  const { nodes } = await (await fetch(entry.url + '/v5/nodes')).json();
+  const route = chooseRoute(nodes, { entry: entry.node.id });
+  const response = await fetch(entry.url + '/v5/cell', {
+    method: 'POST', body: seal(withDelays(route, 20), payload), headers: { 'Content-Type': 'application/octet-stream' }
+  });
+  assert.equal(response.status, 204);
+  return route;
+}
+
+test('nodes discover each other and a post outlives the nodes that carried it', async t => {
+  const all = await network(t, 6);
+  const { record, receipt } = await createPost({ net, bits, text: 'nobody owns this' });
+  const route = await visit(all[1], record);
+  assert.equal(route.length, 3);
+  await until(() => all.every(n => n.keys().some(r => r.key === record.key)), 'the post reaches every node');
+
+  // Stop every node that touched it, including the original seed.
+  const gone = new Set([...route.map(r => r.id), all[0].node.id]);
+  await Promise.all(all.filter(n => gone.has(n.node.id)).map(n => n.stop()));
+  const left = all.filter(n => !gone.has(n.node.id));
+  assert.ok(left.length >= 2);
+  assert.ok(left.every(n => n.keys().some(r => r.text === 'nobody owns this')));
+
+  // A new node joins through a survivor and receives it.
+  const late = await launch(t, { seeds: [left[0].url] });
+  await late.node.start();
+  await until(() => late.keys().some(r => r.key === record.key), 'a new node catches up');
+
+  // The author deletes it, although the nodes that published it are gone.
+  late.node.accept(createRemoval(receipt, net));
+  await until(() => [...left, late].every(n => n.keys().some(r => r.key === record.key && r.gone)), 'the deletion spreads');
+  assert.ok([...left, late].every(n => !JSON.stringify(n.keys()).includes('nobody owns this')));
+});
+
+test('a home node without a public address can post', async t => {
+  const all = await network(t, 3);
+  const home = await launch(t, { open: false, seeds: [all[0].url] });
+  await home.node.start();
+  assert.equal(home.node.descriptor(), null);
+  await until(() => home.node.nodes().length === 3, 'the home node finds the network');
+  const { record } = await createPost({ net, bits, text: 'from home' });
+  home.node.submit(record);
+  await until(() => all.every(n => n.keys().some(r => r.key === record.key)), 'the post leaves through the mix');
+  assert.ok(all.every(n => !n.node.nodes().some(d => d.id === home.node.id)));
+});
+
+test('every cell on the wire has one size and traffic flows without users', async t => {
+  const sizes = new Set();
+  const inner = createRequest({ local: true });
+  const request = (base, path, options) => {
+    if (path === '/v5/cell') sizes.add(options.body.length);
+    return inner(base, path, options);
+  };
+  const all = await network(t, 4, { request });
+  await until(() => all.every(n => n.node.stats.forwarded > 2 && n.node.stats.cells > 4), 'cover traffic');
+  await visit(all[0], (await createPost({ net, bits, text: 'hi' })).record);
+  await until(() => all[3].keys().length === 1, 'a post');
+  assert.deepEqual([...sizes], [CELL]);
+});
+
+test('a replayed cell is ignored', async t => {
+  const a = await launch(t);
+  await a.node.start();
+  const { nodes } = await (await fetch(a.url + '/v5/nodes')).json();
+  const cell = seal(withDelays(nodes, 1), (await createPost({ net, bits, text: 'once' })).record);
+  const before = a.node.stats.delivered;
+  for (let i = 0; i < 4; i++) await fetch(a.url + '/v5/cell', { method: 'POST', body: cell });
+  await until(() => a.keys().length === 1, 'delivery');
+  assert.equal(a.node.stats.delivered, before + 1);
+});
+
+test('a hostile peer cannot forge, alter or revive records', async t => {
+  const good = await createPost({ net, bits, text: 'real' });
+  const dead = await createPost({ net, bits, text: 'deleted' });
+  const items = [
+    { ...good.record, text: 'changed' }, { ...good.record, key: dead.record.key }, null, 5, {}, dead.record, good.record
+  ];
+  const a = await launch(t);
+  let evil;
+  const server = http.createServer((req, res) => {
+    if (req.url.startsWith('/v5/log')) res.end(JSON.stringify({ v: 5, epoch: 'a'.repeat(24), next: 7, more: false, floor: 1, items }));
+    else evil.handler(req, res);
+  });
+  await new Promise(resolve => server.listen(0, '127.0.0.1', resolve));
+  t.after(() => { evil.stop(); server.closeAllConnections(); server.close(); });
+  evil = createNode({
+    net, bits, secret: randomBytes(32), store: openStore({ bits }), seeds: [a.url], times, local: true,
+    request: createRequest({ local: true }), url: 'http://127.0.0.1:' + server.address().port
+  });
+  a.node.accept(createRemoval(dead.receipt, net));
+  await Promise.all([a.node.start(), evil.start()]);
+  await until(() => a.keys().some(r => r.key === good.record.key), 'the valid record');
+  assert.deepEqual(a.keys().filter(r => r.text).map(r => r.text), ['real']);
+  assert.ok(a.keys().some(r => r.key === dead.record.key && r.gone));
+});
+
+test('an announced address must answer with the same identity', async t => {
+  const a = await launch(t);
+  const b = await launch(t);
+  await a.node.start();
+  const stolen = createNode({
+    net, bits, secret: randomBytes(32), store: openStore({ bits }), times, local: true, url: b.url,
+    request: createRequest({ local: true })
+  });
+  const response = await fetch(a.url + '/v5/nodes', { method: 'POST', body: JSON.stringify(stolen.descriptor()) });
+  assert.equal(response.status, 202);
+  await fetch(a.url + '/v5/nodes', { method: 'POST', body: JSON.stringify(b.node.descriptor()) });
+  await until(() => a.node.nodes().length === 1, 'the honest node');
+  assert.equal(a.node.nodes()[0].id, b.node.id);
+});
+
+test('reports reach only the visited node, and hiding is local', async t => {
+  const all = await network(t, 3);
+  const { record } = await createPost({ net, bits, text: 'report me' });
+  await visit(all[0], record);
+  await until(() => all.every(n => n.keys().length === 1), 'the post');
+  const { nodes } = await (await fetch(all[0].url + '/v5/nodes')).json();
+  const route = chooseRoute(nodes, { entry: all[0].node.id, last: all[0].node.id });
+  assert.equal(route.length, 3);
+  await fetch(all[0].url + '/v5/cell', { method: 'POST', body: seal(withDelays(route, 5), { v: 5, report: record.key }) });
+  await until(() => all[0].store.flagged().length === 1, 'the report');
+  assert.equal(all[1].store.flagged().length, 0);
+  all[0].store.hide(record.key);
+  await new Promise(resolve => setTimeout(resolve, 400));
+  assert.equal(all[0].keys().length, 0);
+  assert.equal(all[1].keys().length, 1);
+});
+
+test('mix keys rotate and old ones are destroyed', async t => {
+  let now = Date.now();
+  const a = await launch(t, { clock: () => now });
+  const before = a.node.descriptor();
+  const route = withDelays([before], 1);
+  a.node.rotate();
+  assert.notEqual(a.node.descriptor().mix, before.mix);
+  assert.equal(a.node.keyCount(), 2);
+  now += 3 * 3600_000;
+  a.node.rotate();
+  assert.equal(a.node.keyCount(), 2, 'the first key is gone');
+  await fetch(a.url + '/v5/cell', { method: 'POST', body: seal(route, null) });
+  assert.equal(a.node.stats.cells, 0);
+  assert.equal(a.node.stats.rejected, 1);
+});
+
+test('visitors are limited, and other websites cannot use a home node', async t => {
+  const a = await launch(t, { limits: { onionRate: 0.001, onionBurst: 10 } });
+  let refused = 0;
+  for (let i = 0; i < 20; i++) if ((await fetch(a.url + '/v5/node')).status === 429) refused++;
+  assert.equal(refused, 10);
+
+  const home = await launch(t, { local: false, open: false, assets: await loadPage() });
+  const ask = headers => new Promise((resolve, reject) => http.get(home.url + '/v5/config', { headers }, res => {
+    res.resume();
+    res.on('end', () => resolve(res));
+  }).on('error', reject));
+  const own = await ask({});
+  assert.equal(own.statusCode, 200);
+  assert.equal(own.headers['access-control-allow-origin'], undefined);
+  assert.equal((await ask({ Host: 'rebind.attacker.net' })).statusCode, 403);
+  assert.equal((await ask({ Origin: 'https://attacker.net' })).statusCode, 403);
+  const page = await fetch(home.url + '/');
+  assert.match(page.headers.get('content-security-policy'), /default-src 'none'/);
+});
+
+test('malformed requests never crash a node', async t => {
+  const a = await launch(t);
+  await a.node.start();
+  const tries = [
+    ['/v5/cell', { method: 'POST', body: 'short' }], ['/v5/cell', { method: 'POST', body: new Uint8Array(CELL) }],
+    ['/v5/cell', { method: 'POST', body: randomBytes(CELL) }], ['/v5/nodes', { method: 'POST', body: '{"v":5}' }],
+    ['/v5/nodes', { method: 'POST', body: 'null' }], ['/v5/nodes', { method: 'POST', body: 'x'.repeat(9000) }],
+    ['/v5/log?after=-1', {}], ['/v5/log?after=abc', {}], ['/../../etc/passwd', {}], ['/v5/cell', { method: 'PUT' }]
+  ];
+  for (const [path, options] of tries) await fetch(a.url + path, options).catch(() => {});
+  for (const cell of [randomBytes(CELL), new Uint8Array(CELL).fill(1)])
+    await fetch(a.url + '/v5/cell', { method: 'POST', body: cell });
+  const { port } = new URL(a.url);
+  await new Promise(resolve => {
+    const s = netModule.connect(port, '127.0.0.1', () => s.end('GET //[ HTTP/1.1\r\nHost: x\r\n\r\n'));
+    s.on('close', resolve).on('error', resolve).resume();
+  });
+  assert.equal((await fetch(a.url + '/v5/node')).status, 200);
+});
+
+test('traffic through Tor uses SOCKS with a fresh circuit and no local DNS', async t => {
+  const seen = [];
+  const proxy = netModule.createServer(socket => {
+    let step = 0;
+    socket.on('error', () => {});
+    socket.on('data', data => {
+      if (step === 0) { step = 1; socket.write(Uint8Array.of(5, 2)); }
+      else if (step === 1) { step = 2; seen.push({ user: data.subarray(2, 18).toString() }); socket.write(Uint8Array.of(1, 0)); }
+      else if (step === 2) {
+        step = 3;
+        seen.at(-1).host = data.subarray(5, 5 + data[4]).toString();
+        socket.write(Uint8Array.of(5, 0, 0, 1, 0, 0, 0, 0, 0, 0));
+      } else socket.end('HTTP/1.1 200 OK\r\nContent-Length: 2\r\n\r\nok');
+    });
+  });
+  await new Promise(resolve => proxy.listen(0, '127.0.0.1', resolve));
+  t.after(() => proxy.close());
+  const request = createRequest({ proxy: { host: '127.0.0.1', port: proxy.address().port } });
+  const onion = 'http://' + 'b'.repeat(56) + '.onion';
+  for (let i = 0; i < 2; i++) assert.equal((await request(onion, '/v5/node')).toString(), 'ok');
+  assert.equal(seen[0].host, 'b'.repeat(56) + '.onion');
+  assert.notEqual(seen[0].user, seen[1].user);
+});
+
+test('the page is reproducible and the portable copy is sealed', async () => {
+  const [a, b] = await Promise.all([loadPage(), loadPage()]);
+  for (const path of a.keys()) assert.ok(a.get(path).body.equals(b.get(path).body), path);
+  const html = portable(a, { entry: 'https://node.one.net', net, anchors: [publicKey(randomBytes(32))] });
+  assert.ok(!html.includes('src="/app.js"') && !html.includes('href="/style.css"'));
+  assert.match(html, /connect-src https:\/\/node\.one\.net;/);
+});
+
+test('a flood of slow cells cannot block other people', async t => {
+  const a = await launch(t, { limits: { held: 8 } });
+  const b = await launch(t, { seeds: [a.url], times: { ...times, cover: 600_000 } });
+  await a.node.start();
+  await b.node.start();
+  const { nodes } = await (await fetch(a.url + '/v5/nodes')).json();
+  const self = nodes.filter(n => n.id === a.node.id);
+  const { record } = await createPost({ net, bits, text: 'still works' });
+  const slow = payload => fetch(a.url + '/v5/cell', { method: 'POST',
+    body: seal(self.map(n => ({ id: n.id, pub: n.mix, delay: 300_000 })), payload) });
+  await slow(record);
+  for (let i = 0; i < 60; i++) await slow({ v: 5, report: 'x' });
+  await until(() => a.keys().some(r => r.key === record.key), 'the pushed-out post');
+});
+
+test('a node that nobody can reach yet joins soon after it becomes reachable', async t => {
+  const a = await launch(t);
+  await a.node.start();
+  let open = false;
+  const inner = createRequest({ local: true });
+  const request = (...args) => open ? inner(...args) : Promise.reject(new Error('unreachable'));
+  const b = await launch(t, { seeds: [a.url], request, times: { ...times, discover: 2000 } });
+  await b.node.start();
+  assert.equal(b.node.nodes().length, 0);
+  open = true;
+  await until(() => a.node.nodes().length === 1 && b.node.nodes().length === 1, 'the late join', 1500);
+});

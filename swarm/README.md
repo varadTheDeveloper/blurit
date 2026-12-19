@@ -1,0 +1,104 @@
+# Blurit v5: a board nobody owns
+
+An experimental redesign of Blurit. It runs separately from the live board and does not share its feed.
+
+**Not independently audited.** Read [what it protects and what it does not](THREATS.md) first.
+
+## What changed
+
+| | Live relay (0.5) | v5 |
+|---|---|---|
+| Who owns a post | The server that published it | Nobody. Each post has its own one-time key |
+| If that server goes offline | Its posts disappear from other boards after about 2 minutes | Every node still has them |
+| Deleting your post | Only through the original server | Through any node |
+| Can one operator connect your IP address to your text? | Yes. Each entry server sends only to its own publisher | Not when the route has several operators. Yes when one operator runs every stop |
+| Hiding when you post | Requests are sent when you act | Constant random traffic. A post replaces an empty packet |
+| Running a server | A domain, a public IP address and open ports | Any computer with Tor |
+| Network size | 16 linked publishers | Up to 1,000 known nodes, tested with 6 |
+| Recorded traffic | At risk from future quantum computers | Post-quantum hybrid encryption |
+| Time to appear | Seconds | A few minutes. The delay is part of the protection |
+
+## How a post travels
+
+1. Your page strips invisible tracking characters, makes a one-time key and does about a second of computing to slow down spam.
+2. The post goes into a 6.7 KB packet with one encrypted layer for each stop.
+3. Your page already sends such packets at random times, mostly empty. The post takes the place of the next one.
+4. Each stop removes one layer, waits a random time and passes the rest on. Stops belong to different operators when enough exist.
+5. The last stop publishes the post. Nodes copy it from each other and check every signature themselves.
+6. After 48 hours every honest node erases it.
+
+Reading works differently. Your page downloads the whole board, so the node cannot tell which posts interest you.
+
+## Run a node at home
+
+With Docker, nothing else is needed:
+
+```sh
+docker build -t blurit .
+docker run -d --name blurit -v blurit:/data -p 127.0.0.1:8800:8800 blurit --tor --seed ADDRESS
+docker logs blurit
+```
+
+Or install Node.js 24 or newer and [Tor](https://www.torproject.org/download/tor/), then:
+
+```sh
+npm ci
+node blurit.js --tor --seed ADDRESS
+```
+
+Open `http://127.0.0.1:8800/`. The log shows your node's onion address, which other people can use as their `--seed`. Leave out `--seed` to start a new network.
+
+Posts stay in memory by default, so turning the computer off leaves none on it. A restarted node copies them back from others. Use `--keep` to store them on disk. The first node of a small network should use it.
+
+## Run a public node
+
+Put any HTTPS proxy in front. With Caddy:
+
+```
+node.example.org {
+	reverse_proxy 127.0.0.1:8800
+	log {
+		output discard
+	}
+}
+```
+
+```sh
+node blurit.js --url https://node.example.org --seed ADDRESS --family my-name --keep
+```
+
+Use the same `--family` on every node you own. It tells visitors not to treat your nodes as independent. Two nodes with one owner give no extra privacy, and the page says so.
+
+## Moderate your node
+
+```sh
+node blurit.js flagged     # posts people reported on your node
+node blurit.js hide KEY    # remove one from your node for good
+```
+
+Each operator decides for their own node. Nobody can remove a post from all of them, and you are responsible for what yours shows.
+
+## Check a node
+
+```sh
+node blurit.js audit https://node.example.org    # does it serve the real page?
+node blurit.js page https://node.example.org blurit.html    # save the page as one file
+```
+
+## Develop
+
+```sh
+npm test
+npm run simulate
+```
+
+| File | Job |
+|---|---|
+| `core.js` | Post records, proof of work, withdrawal |
+| `cell.js` | Layered fixed-size packets |
+| `route.js` | Node descriptors, route choice, sending schedule |
+| `node.js` | The server: mixing, copying between nodes, discovery, limits |
+| `store.js` | Local copy of the board |
+| `net.js`, `tor.js` | Guarded outgoing connections and Tor |
+| `web/`, `page.js` | The page and its reproducible build |
+| `simulate.js` | Attack on the timing design |

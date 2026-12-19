@@ -1,0 +1,444 @@
+// A Blurit node: keeps a copy of the board, mixes cells for others and serves
+// the page. All nodes run the same code and none has special powers.
+import http from 'node:http';
+import { createHash, createHmac, randomBytes } from 'node:crypto';
+import { WORK, check, publicKey, sign, verified, verifyRecord } from './core.js';
+import { CELL, MAX_HOPS, cellTag, mixKeys, open } from './cell.js';
+import {
+  LIFETIME, addressType, chooseRoute, createDescriptor, createSender, pickOne,
+  random, related, site, verifyDescriptor
+} from './route.js';
+
+const JSON_TYPE = 'application/json; charset=utf-8';
+const MAX_NODES = 1000;
+const MAX_HELD = 8192;
+const PER_SITE = 3;
+
+export const TIMES = {
+  cover: 30_000,        // mean gap between this node's own cells
+  hop: 30_000,          // mean wait at each hop
+  release: 8000,        // how often new records become visible
+  sync: 10_000, refresh: 15 * 60_000, discover: 5 * 60_000, rotate: 4 * 3600_000, sweep: 60_000
+};
+
+function buckets(rate, burst, max = 20_000) {
+  const all = new Map();
+  return (key, now, cost = 1) => {
+    let b = all.get(key);
+    if (!b) {
+      if (all.size >= max) {
+        for (const [k, v] of all) if (v.tokens + (now - v.at) * rate / 1000 >= burst) all.delete(k);
+        if (all.size >= max) return false;
+      }
+      all.set(key, b = { tokens: burst, at: now });
+    }
+    b.tokens = Math.min(burst, b.tokens + Math.max(0, now - b.at) * rate / 1000);
+    b.at = now;
+    if (b.tokens < cost) return false;
+    b.tokens -= cost;
+    return true;
+  };
+}
+
+export function createNode({
+  net, secret, store, request, url = null, family, seeds = [], assets = new Map(), onion = null,
+  trustProxy = false, local = false, bits = WORK, clock = Date.now, times = {}, limits = {},
+  config = {}, log = () => {}
+}) {
+  const T = { ...TIMES, ...times };
+  const id = publicKey(secret);
+  if (url) addressType(url, local);
+  const salt = randomBytes(32);
+  const nodes = new Map();         // id -> descriptor confirmed by calling it
+  const cursors = new Map();       // id -> { epoch, after }
+  const failures = new Map();
+  const seen = new Map();          // replay tags, kept as long as the keys
+  const timers = new Set();
+  const queued = new Map();        // announcements waiting for a call back
+  let keys = [];
+  let self = null;
+  let active = [];
+  const held = [];                 // cells waiting out their delay
+  let stopped = true;
+  const stats = { cells: 0, forwarded: 0, delivered: 0, cover: 0, rejected: 0 };
+
+  const visitor = buckets(limits.cellRate ?? 0.5, limits.cellBurst ?? 20);
+  const shared = buckets(limits.onionRate ?? 20, limits.onionBurst ?? 200);
+  const hops = buckets(20, 400);
+  const total = buckets(100, 400);
+  const reads = buckets(limits.readRate ?? 2, limits.readBurst ?? 120);
+  const announcements = buckets(0.5, 30);
+  const intake = buckets(limits.intakeRate ?? 2, limits.intakeBurst ?? 5000);
+
+  function rotate() {
+    const now = clock();
+    // Old keys live just long enough for cells already under way. After that
+    // recorded traffic cannot be opened, not even with this machine in hand.
+    keys = [{ ...mixKeys(), retired: Infinity }, ...keys
+      .map(k => k.retired === Infinity ? { ...k, retired: now + LIFETIME + 45 * 60_000 } : k)
+      .filter(k => k.retired > now)];
+    describe();
+  }
+  function describe() {
+    const issued = clock();
+    self = url && createDescriptor(secret, {
+      net, id, url, family: family ?? 'op-' + createHash('sha256').update(id).digest('hex').slice(0, 24),
+      issued, expires: issued + LIFETIME, mix: keys[0].pub
+    });
+  }
+  // Without a public address this node can still take part as its own first hop.
+  const entry = () => self ?? {
+    id, url: 'http://127.0.0.1:1', family: family ?? 'this-computer', mix: keys[0].pub
+  };
+  const live = () => [...nodes.values()].filter(d => d.expires > clock());
+
+  function learn(d) {
+    if (d.id === id) return false;
+    const old = nodes.get(d.id);
+    if (old) {
+      if (d.issued <= old.issued) return false;
+    } else {
+      if (nodes.size >= MAX_NODES) return false;
+      let same = 0;
+      for (const n of nodes.values()) if (site(n.url) === site(d.url) && ++same >= PER_SITE && !local) return false;
+    }
+    nodes.set(d.id, d);
+    return true;
+  }
+  const verify = d => verifyDescriptor(d, { net, now: clock(), local });
+  const json = async (base, path, options) =>
+    JSON.parse((await request(base, path, options)).toString('utf8'));
+
+  // A node counts only after answering at its own address with its own key.
+  async function call(base, expected) {
+    const d = verify(await json(base, '/v5/node', { limit: 4096 }));
+    check(d.url === base && (!expected || d.id === expected), 'Address does not match');
+    learn(d);
+    failures.delete(d.id);
+    return d;
+  }
+
+  function fail(peer) {
+    const n = (failures.get(peer) ?? 0) + 1;
+    failures.set(peer, n);
+    if (n >= 8) { nodes.delete(peer); cursors.delete(peer); failures.delete(peer); }
+  }
+
+  function accept(record) {
+    const item = verifyRecord(record, { net, now: clock(), bits });
+    return store.put(item);
+  }
+
+  async function pull(peer) {
+    let cursor = cursors.get(peer.id) ?? { epoch: '', after: 0 };
+    for (let page = 0; page < 50 && !stopped; page++) {
+      const doc = await json(peer.url, `/v5/log?after=${cursor.after}&epoch=${cursor.epoch}`,
+        { limit: 4 * 1024 * 1024 });
+      check(doc.v === 5 && typeof doc.epoch === 'string' && /^[a-f0-9]{24}$/.test(doc.epoch) &&
+        Array.isArray(doc.items) && doc.items.length <= 500 && Number.isSafeInteger(doc.next) &&
+        doc.next >= 0 && typeof doc.more === 'boolean', 'Invalid log');
+      let count = 0;
+      let bad = 0;
+      for (const record of doc.items) {
+        let fresh = false;
+        try { fresh = accept(record); } catch { stats.rejected++; check(++bad <= 100, 'Peer sends invalid records'); }
+        if (fresh && !intake(peer.id, clock())) return;   // try this page again later
+        // Signature checks are slow. Let other work run between them.
+        if (++count % 20 === 0) await new Promise(setImmediate);
+      }
+      const moved = doc.epoch !== cursor.epoch || doc.next > cursor.after;
+      cursor = { epoch: doc.epoch, after: doc.next };
+      cursors.set(peer.id, cursor);
+      if (!doc.more || !moved) break;
+    }
+  }
+
+  // Keep most peers and replace one each round, so nobody can surround a node
+  // for long. Prefer peers that do not share an operator.
+  function choosePeers() {
+    const now = live();
+    active = active.map(p => nodes.get(p.id)).filter(p => p && p.expires > clock());
+    if (active.length >= 8) active.splice(Math.floor(random() * active.length), 1);
+    while (active.length < 8) {
+      const rest = now.filter(n => !active.some(a => a.id === n.id));
+      if (!rest.length) break;
+      const other = rest.filter(n => !active.some(a => related(a, n)));
+      active.push(pickOne(other.length ? other : rest));
+    }
+  }
+
+  async function announce(base) {
+    if (self) await request(base, '/v5/nodes', {
+      body: Buffer.from(JSON.stringify(self)), headers: { 'Content-Type': 'application/json' }
+    });
+  }
+
+  async function discover() {
+    await Promise.allSettled(seeds.filter(s => s !== url && !live().some(n => n.url === s))
+      .map(async s => { await call(s); }));
+    const source = live().length ? pickOne(live()) : null;
+    if (source) {
+      const list = await json(source.url, '/v5/nodes', { limit: 1024 * 1024 });
+      check(Array.isArray(list.nodes) && list.nodes.length <= 256, 'Invalid node list');
+      const fresh = [];
+      for (const d of list.nodes) {
+        try {
+          verify(d);
+          if (nodes.has(d.id)) learn(d);
+          else if (d.id !== id) fresh.push(d);
+        } catch { /* skip */ }
+      }
+      await Promise.allSettled(fresh.slice(0, 16).map(d => call(d.url, d.id)));
+    }
+    choosePeers();
+    await Promise.allSettled(active.map(p => announce(p.url)));
+  }
+
+  async function refresh() {
+    describe();
+    for (const d of nodes.values()) if (d.expires <= clock()) fail(d.id);
+    const list = [...nodes.values()];
+    for (let i = 0; i < list.length; i += 8) await Promise.allSettled(list.slice(i, i + 8)
+      .map(d => call(d.url, d.id).catch(() => fail(d.id))));
+  }
+
+  async function sync() {
+    if (!active.length) choosePeers();
+    await Promise.allSettled(active.map(p => pull(p).catch(() => fail(p.id))));
+  }
+
+  const timer = (fn, ms) => {
+    const t = setTimeout(() => { timers.delete(t); fn(); }, ms);
+    timers.add(t);
+    return t;
+  };
+
+  function receive(cell) {
+    const tag = cellTag(cell);
+    if (seen.has(tag)) return;
+    if (seen.size >= 500_000) return;
+    seen.set(tag, clock() + 10 * 3600_000);
+    const layer = open(cell, keys);
+    stats.cells++;
+    if (layer.type === 'drop') { stats.cover++; return; }
+    // A flood of slow cells must not lock others out. When the pool is full, a
+    // random cell leaves early instead of the new one being refused.
+    if (held.length >= (limits.held ?? MAX_HELD)) release(held[Math.floor(random() * held.length)]);
+    const item = { layer, slot: held.length };
+    held.push(item);
+    item.timer = timer(() => release(item), layer.delay);
+  }
+
+  function release(item) {
+    clearTimeout(item.timer);
+    timers.delete(item.timer);
+    const last = held.pop();
+    if (last !== item) { held[item.slot] = last; last.slot = item.slot; }
+    const { layer } = item;
+    if (layer.type === 'forward') void pass(layer.next, layer.cell);
+    else try { deliver(layer.payload); } catch { stats.rejected++; }
+  }
+
+  function deliver(payload) {
+    if (payload !== null && typeof payload === 'object' && Object.keys(payload).join() === 'v,report') {
+      check(payload.v === 5 && typeof payload.report === 'string');
+      store.flag(payload.report);
+    } else accept(payload);
+    stats.delivered++;
+  }
+
+  async function pass(next, cell, retry = true) {
+    if (next === id) return receive(cell);
+    // The packet names a key, never an address. Only confirmed nodes receive.
+    const node = nodes.get(next);
+    if (!node || node.expires <= clock()) return;
+    const at = clock();
+    const proof = sign(secret, 'blurit/5/hop', next, at, createHash('sha256').update(cell).digest('hex'));
+    try {
+      await request(node.url, '/v5/cell', { body: Buffer.from(cell), limit: 1024,
+        headers: { 'Content-Type': 'application/octet-stream', ...(self ? { 'Blurit-Node': `${id}.${at}.${proof}` } : {}) } });
+      stats.forwarded++;
+    } catch {
+      if (retry && !stopped) timer(() => void pass(next, cell, false), 5000);
+    }
+  }
+
+  // This node's own posts leave inside its constant cover traffic.
+  const sender = createSender({
+    mean: T.cover, hopMean: T.hop,
+    route: item => chooseRoute([entry(), ...live()], {
+      entry: id, length: MAX_HOPS, last: item?.report ? id : undefined
+    }),
+    send: async cell => { receive(cell); }
+  });
+
+  function from(req) {
+    let ip = req.socket.remoteAddress ?? '';
+    if (ip.startsWith('::ffff:')) ip = ip.slice(7);
+    if (trustProxy && (ip === '::1' || ip.startsWith('127.'))) {
+      const forwarded = req.headers['x-forwarded-for']?.split(',').at(-1).trim();
+      if (forwarded) ip = forwarded;
+    }
+    // Everyone arriving through Tor looks local, so they share one allowance.
+    if (ip === '::1' || ip.startsWith('127.')) return null;
+    return createHmac('sha256', salt).update(ip).digest('base64url');
+  }
+
+  async function body(req, size) {
+    const chunks = [];
+    let length = 0;
+    for await (const chunk of req) {
+      length += chunk.length;
+      check(length <= size, 'Body too large');
+      chunks.push(chunk);
+    }
+    return Buffer.concat(chunks, length);
+  }
+
+  async function handle(req, res) {
+    const who = from(req);
+    const now = clock();
+    const { pathname, searchParams } = new URL(req.url, 'http://node.invalid');
+    const reply = (status, data, type = JSON_TYPE) => {
+      res.writeHead(status, { 'Content-Type': type });
+      res.end(typeof data === 'object' && !ArrayBuffer.isView(data) ? JSON.stringify(data) : data);
+    };
+    res.setHeader('X-Content-Type-Options', 'nosniff');
+    res.setHeader('Referrer-Policy', 'no-referrer');
+    res.setHeader('Cache-Control', 'no-store');
+    // A page opened on this computer must come from this computer. Checking the
+    // Host and Origin stops other websites from finding or using a home node.
+    const host = req.headers.host ?? '';
+    const home = !local && /^(?:127\.0\.0\.1|localhost)(?::\d+)?$/.test(host);
+    const known = home || local || [url, onion].some(u => u && new URL(u).host === host);
+    if (!known || (home && req.headers.origin !== undefined && req.headers.origin !== 'http://' + host))
+      return reply(403, { error: 'Forbidden' });
+    if (pathname.startsWith('/v5/') && !home) {
+      // Public data and no cookies: any copy of the page may use any node.
+      res.setHeader('Access-Control-Allow-Origin', '*');
+      if (req.method === 'OPTIONS') {
+        res.setHeader('Access-Control-Allow-Methods', 'GET, POST');
+        res.setHeader('Access-Control-Allow-Headers', 'Content-Type');
+        res.setHeader('Access-Control-Max-Age', '600');
+        return reply(204, '');
+      }
+    }
+    if (req.method === 'GET') {
+      if (!(who ? reads(who, now) : shared('read', now))) return reply(429, { error: 'Slow down' });
+      if (pathname === '/v5/node') return self ? reply(200, self) : reply(404, { error: 'No public address' });
+      if (pathname === '/v5/nodes') {
+        const list = live().sort(() => Math.random() - 0.5).slice(0, 255);
+        return reply(200, { v: 5, entry: entry(), nodes: self ? [self, ...list] : list });
+      }
+      if (pathname === '/v5/log') {
+        const after = Number(searchParams.get('after') ?? 0);
+        check(Number.isSafeInteger(after) && after >= 0, 'Invalid position');
+        const doc = store.log(searchParams.get('epoch') === store.epoch ? after : 0, now);
+        if (who && doc.items.length) reads(who, now, Math.ceil(doc.items.length / 50));
+        return reply(200, doc);
+      }
+      if (pathname === '/v5/config') return reply(200, {
+        net, bits, anchors: [], ...config, local: home, time: now
+      });
+      const asset = assets.get(pathname);
+      if (!asset) return reply(404, { error: 'Not found' });
+      res.setHeader('Content-Security-Policy',
+        "default-src 'none'; script-src 'self'; style-src 'self'; connect-src 'self'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'");
+      res.setHeader('Cross-Origin-Opener-Policy', 'same-origin');
+      if (onion && pathname === '/') res.setHeader('Onion-Location', onion + '/');
+      return reply(200, asset.body, asset.type);
+    }
+    if (req.method !== 'POST') return reply(405, { error: 'Not allowed' });
+    if (pathname === '/v5/cell') {
+      if (Number(req.headers['content-length']) !== CELL) return reply(400, { error: 'Invalid size' });
+      const cell = new Uint8Array(await body(req, CELL));
+      check(cell.length === CELL, 'Invalid size');
+      const [peer, at, proof] = (req.headers['blurit-node'] ?? '').split('.');
+      const trusted = peer && nodes.has(peer) && Math.abs(now - Number(at)) < 600_000 &&
+        verified(peer, proof, 'blurit/5/hop', id, Number(at), createHash('sha256').update(cell).digest('hex'));
+      const allowed = trusted ? hops(peer, now) : who ? visitor(who, now) : shared('cell', now);
+      if (!allowed || !total('all', now)) return reply(429, { error: 'Slow down' });
+      // Answer first. The reply must not reveal what was inside.
+      reply(204, '');
+      try { receive(cell); } catch { stats.rejected++; }
+      return;
+    }
+    if (pathname === '/v5/nodes') {
+      if (!announcements(who ?? 'tor', now)) return reply(429, { error: 'Slow down' });
+      const d = verify(JSON.parse((await body(req, 4096)).toString('utf8')));
+      if (d.id !== id && queued.size < 32 && !queued.has(d.id)) {
+        queued.set(d.id, call(d.url, d.id)
+          .then(() => { if (active.length < 8) choosePeers(); }, () => {})
+          .finally(() => queued.delete(d.id)));
+      }
+      return reply(202, { ok: true });
+    }
+    return reply(404, { error: 'Not found' });
+  }
+
+  function handler(req, res) {
+    handle(req, res).catch(() => {
+      if (!res.headersSent) res.writeHead(400, { 'Content-Type': JSON_TYPE }).end('{"error":"Invalid request"}');
+      else res.destroy();
+    });
+  }
+
+  function repeat(fn, ms) {
+    const next = () => {
+      if (stopped) return;
+      timer(async () => {
+        try { await fn(); } catch { log('A background task failed and will run again'); }
+        next();
+      }, (typeof ms === 'function' ? ms() : ms) * (0.5 + random()));
+    };
+    next();
+  }
+
+  rotate();
+  return {
+    id, handler, stats, sync, discover, refresh, rotate, accept,
+    descriptor: () => self,
+    nodes: live,
+    peers: () => active,
+    keyCount: () => keys.length,
+    submit: (payload, extra) => sender.push(payload, extra),
+    async start() {
+      stopped = false;
+      store.sweep(clock());
+      repeat(() => store.release(), T.release);
+      repeat(sync, T.sync);
+      // A new onion address takes a while to become reachable, so a new node
+      // introduces itself often at first.
+      const started = clock();
+      repeat(discover, () => clock() - started < 15 * 60_000 || !live().length ? T.discover / 10 : T.discover);
+      repeat(refresh, T.refresh);
+      repeat(rotate, T.rotate);
+      repeat(() => {
+        const now = clock();
+        store.sweep(now);
+        for (const [tag, until] of seen) if (until <= now) seen.delete(tag);
+        keys = keys.filter(k => k.retired > now);
+      }, T.sweep);
+      sender.start();
+      await discover().catch(() => {});
+      await sync();
+    },
+    stop() {
+      stopped = true;
+      sender.stop();
+      for (const t of timers) clearTimeout(t);
+      timers.clear();
+    }
+  };
+}
+
+export function listen(node, port, host = '127.0.0.1') {
+  const server = http.createServer({
+    maxHeaderSize: 8192, headersTimeout: 10_000, requestTimeout: 20_000, keepAliveTimeout: 5000
+  }, node.handler);
+  server.maxConnections = 2000;
+  return new Promise((resolve, reject) => {
+    server.once('error', reject);
+    server.listen(port, host, () => resolve(server));
+  });
+}
