@@ -70,7 +70,24 @@ After a node restarts, a Tor Browser that visited it earlier may hang on its add
 
 ## Open your node to normal browsers
 
-A node can have a website address as well as its onion address. Both show the same board. You need a domain, a public IP address and an HTTPS proxy. With Caddy, use this as the whole `Caddyfile`:
+A node can have a website address as well as its onion address. Both show the same board. You need a domain name and a Linux server with a public IP address.
+
+1. Install the node with the one-command installer above.
+2. Where you bought the domain, add a DNS record of type A that points to your server.
+3. Open TCP ports 80 and 443 in your hosting company's firewall settings.
+4. Run this with your own domain:
+
+```sh
+~/.blurit-node/blurit website board.example.org
+```
+
+It checks the domain and the ports from outside through Tor, installs a web server for your user, gets an HTTPS certificate and connects your node. It asks for administrator rights once, so that the web server may use ports 80 and 443. If something is missing, it says what, and your node stays as it was. Updates keep the website. `blurit website` shows whether it is open, and `blurit website off` closes it.
+
+Visitors with a normal browser show their IP address to your server. The page tells them and offers the onion address.
+
+### With your own web server
+
+With Caddy, use this as the whole `Caddyfile`:
 
 ```
 {
@@ -91,8 +108,6 @@ node blurit.js --web https://node.example.org --family my-name --keep
 ```
 
 The proxy must use the next port, 8801, and not 8800. Only that door believes what the proxy says about a visitor, so nobody coming through Tor can invent addresses to get around the limits.
-
-Visitors with a normal browser show their IP address to your server. The page tells them and offers the onion address.
 
 **Without Tor,** use `--url https://node.example.org` instead and proxy to port 8800. Other nodes then reach yours through that address.
 
@@ -150,6 +165,7 @@ npm run stress      # 60 nodes, 30% hostile
 | `node.js` | The server: mixing, copying between nodes, discovery, limits |
 | `store.js` | Local copy of the board |
 | `net.js`, `tor.js` | Guarded outgoing connections and Tor |
+| `website.js` | Adds a website to an installed node |
 | `web/`, `page.js` | The page and its reproducible build |
 | `simulate.js` | Attack on the timing design |
 | `release.js` | Signs releases and checks copies |

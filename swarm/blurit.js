@@ -12,6 +12,7 @@ import { openStore } from './store.js';
 import { findTor, startTor } from './tor.js';
 import { digest, fingerprints, loadPage, portable } from './page.js';
 import { TTL, decode, networkName, publicKey } from './core.js';
+import { savedWebsite, website } from './website.js';
 
 const HELP = `Blurit node
 
@@ -21,6 +22,7 @@ const HELP = `Blurit node
   node blurit.js status                show what the running node is doing
   node blurit.js flagged               list reported posts on the running node
   node blurit.js hide KEY              hide a post on the running node
+  node blurit.js website DOMAIN        add a website to an installed Linux server (or: off)
   node blurit.js fingerprint           print the hash of each page file
   node blurit.js audit ADDRESS         check that a node serves this exact page
   node blurit.js page ADDRESS FILE     save the page as one local file
@@ -88,9 +90,11 @@ async function main() {
     if (!response.ok) throw Error(command === 'hide' ? 'No such post here. Copy the whole key, or it may be hidden already.' : 'The running node refused this request');
     return console.log(await response.text());
   }
+  if (command === 'website') return website(args, dir);
   if (!['run', 'audit'].includes(command)) throw Error('Unknown command. Use --help.');
 
   mkdirSync(dir, { recursive: true, mode: 0o700 });
+  if (command === 'run' && !o.url && !o.local) o.web ??= savedWebsite(dir) ?? undefined;
   let tor = null;
   let closing = false;
   if (o.tor !== false) {
