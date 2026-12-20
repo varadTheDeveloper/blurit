@@ -3,7 +3,7 @@
 // and no public IP, so a home computer can be a full member of the network.
 import { spawn, spawnSync } from 'node:child_process';
 import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
-import { createServer } from 'node:net';
+import { connect, createServer } from 'node:net';
 import { join, resolve } from 'node:path';
 
 const freePort = () => new Promise((ok, fail) => {
@@ -19,9 +19,10 @@ export function findTor(bin = process.env.TOR_BIN || 'tor') {
 
 export async function startTor({ bin, dir, target, timeout = 180_000, onExit = () => {} }) {
   mkdirSync(dir, { recursive: true, mode: 0o700 });
-  const port = await freePort();
+  const [port, control] = await Promise.all([freePort(), freePort()]);
   const service = join(dir, 'onion');
   const base = ['ClientOnly 1', `SocksPort 127.0.0.1:${port} IsolateSOCKSAuth`,
+    `ControlPort 127.0.0.1:${control}`, 'CookieAuthentication 1',
     `DataDirectory ${quote(join(dir, 'state'))}`, 'Log notice stdout', 'AvoidDiskWrites 1',
     // Tor stops by itself if this program is killed, so the next start works.
     `__OwningControllerProcess ${process.pid}`];
@@ -48,5 +49,20 @@ export async function startTor({ bin, dir, target, timeout = 180_000, onExit = (
   });
   child.once('exit', onExit);
   const onion = target ? 'http://' + readFileSync(join(service, 'hostname'), 'utf8').trim() : null;
-  return { proxy: { host: '127.0.0.1', port }, onion, stop };
+  // A restarted onion service is reached by a new way in. Tor can hang on the
+  // old one for many minutes, so after a failure ask it to look that one up again.
+  const cookie = readFileSync(join(dir, 'state', 'control_auth_cookie')).toString('hex');
+  const asked = new Map();
+  const refresh = host => {
+    const now = Date.now();
+    if (!/^[a-z2-7]{56}\.onion$/.test(host) || now - (asked.get(host) ?? 0) < 30_000) return;
+    if (asked.size >= 1000) asked.clear();
+    asked.set(host, now);
+    const socket = connect(control, '127.0.0.1');
+    socket.setTimeout(5000, () => socket.destroy());
+    socket.on('error', () => {});   // the next failure asks again
+    socket.resume();
+    socket.end(`AUTHENTICATE ${cookie}\r\nHSFETCH ${host.slice(0, -6)}\r\nQUIT\r\n`);
+  };
+  return { proxy: { host: '127.0.0.1', port, refresh }, onion, stop };
 }

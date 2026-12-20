@@ -66,6 +66,8 @@ A new node joins through the addresses in `seeds.json`. They matter only the fir
 
 Posts stay in memory by default, so turning the computer off leaves none on it. A restarted node copies them back from others. Use `--keep` to store them on disk.
 
+After a node restarts, a Tor Browser that visited it earlier may hang on its address for a few minutes. Choose **New Identity** in Tor Browser, or wait. New visitors are not affected, and other nodes find it again by themselves.
+
 ## Run a public node
 
 Put any HTTPS proxy in front. With Caddy:

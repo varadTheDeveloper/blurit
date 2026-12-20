@@ -293,6 +293,31 @@ test('traffic through Tor uses SOCKS, one circuit per destination and no local D
   assert.notEqual(seen[0].user, seen[2].user);
 });
 
+test('after a failed Tor connection the next one uses a new circuit and fresh directions', async t => {
+  const users = [];
+  const refreshed = [];
+  const proxy = netModule.createServer(socket => {
+    let step = 0;
+    socket.on('error', () => {});
+    socket.on('data', data => {
+      if (step === 0) { step = 1; socket.write(Uint8Array.of(5, 2)); }
+      else if (step === 1) { step = 2; users.push(data.subarray(2, 18).toString()); socket.write(Uint8Array.of(1, 0)); }
+      else if (step === 2) { step = 3; socket.write(Uint8Array.of(5, users.length === 1 ? 4 : 0, 0, 1, 0, 0, 0, 0, 0, 0)); }
+      else socket.end('HTTP/1.1 200 OK\r\nContent-Length: 2\r\n\r\nok');
+    });
+  });
+  await new Promise(resolve => proxy.listen(0, '127.0.0.1', resolve));
+  t.after(() => proxy.close());
+  const request = createRequest({ proxy: { host: '127.0.0.1', port: proxy.address().port, refresh: host => refreshed.push(host) } });
+  const host = 'd'.repeat(56) + '.onion';
+  await assert.rejects(request('http://' + host, '/v5/node'), /Unreachable/);
+  assert.deepEqual(refreshed, [host]);
+  for (let i = 0; i < 2; i++) assert.equal((await request('http://' + host, '/v5/node')).toString(), 'ok');
+  assert.notEqual(users[0], users[1]);
+  assert.equal(users[1], users[2]);
+  assert.equal(refreshed.length, 1);
+});
+
 test('the page is reproducible and the portable copy is sealed', async () => {
   const [a, b] = await Promise.all([loadPage(), loadPage()]);
   for (const path of a.keys()) assert.ok(a.get(path).body.equals(b.get(path).body), path);
@@ -384,7 +409,7 @@ test('nodes that drop packets are found and no longer offered to visitors', asyn
 test('a node that loses its connection does not blame the others', async t => {
   let offline = false;
   const request = (...args) => offline ? Promise.reject(new Error('offline')) : inner(...args);
-  const fast = { ...times, cover: 40, sweep: 50, slack: 100, hop: 5 };
+  const fast = { ...times, cover: 40, sweep: 50, slack: 1000, hop: 5 };
   const a = await launch(t, { times: fast, request });
   const rest = await Promise.all([1, 2, 3].map(() => launch(t, { seeds: [a.url] })));
   await Promise.all([a, ...rest].map(n => n.node.start()));

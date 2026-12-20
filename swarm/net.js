@@ -57,10 +57,11 @@ function circuit(host) {
 }
 export async function socks(proxy, host, port, signal) {
   const socket = await connect(proxy.port, proxy.host, signal);
+  const used = circuit(host);
   try {
     socket.write(Uint8Array.of(5, 1, 2));
     if ((await read(socket, 2))[1] !== 2) throw new Error('SOCKS refused');
-    const user = Buffer.from(circuit(host));
+    const user = Buffer.from(used);
     socket.write(Buffer.concat([Uint8Array.of(1, 16), user, Uint8Array.of(16), user]));
     if ((await read(socket, 2))[1] !== 0) throw new Error('SOCKS refused');
     const name = Buffer.from(host);
@@ -71,7 +72,13 @@ export async function socks(proxy, host, port, signal) {
     const size = reply[3] === 1 ? 4 : reply[3] === 4 ? 16 : (await read(socket, 1))[0];
     await read(socket, size + 2);
     return socket;
-  } catch (error) { socket.destroy(); throw error; }
+  } catch (error) {
+    socket.destroy();
+    // Next time use a new circuit and fresh directions to this address.
+    if (circuits.get(host)?.user === used) circuits.delete(host);
+    proxy.refresh?.(host);
+    throw error;
+  }
 }
 
 export function createRequest({ proxy = null, allOverTor = false, local = false } = {}) {
