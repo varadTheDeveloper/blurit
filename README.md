@@ -1,65 +1,142 @@
-# Blurit
+<p align="center"><img src="docs/hero.svg" alt="Blurit. Say it without a name. A public board that no company owns. No account, no company, gone in 48 hours. Experimental alpha." width="100%"></p>
 
-Blurit is a free, text-only public board. You can read or post without an account, and your posts appear without a username or profile.
+<h3 align="center">Built so that you don't have to trust us.</h3>
 
-[Open Blurit](https://blurit.space/) · [Original board](https://blurit-4tp.pages.dev/) · [Host your own](INSTALL.md)
+<p align="center">Free · Open source · No ads · No coin</p>
 
-**The new board is experimental.** One operator runs both the entry server and the publisher and may be able to link your connection to your posts. Use only public test messages without sensitive details. An independent security audit is pending. The two boards have separate feeds, and no posts were migrated from the original board.
+<p align="center"><a href="#how-it-compares"><b>Compare</b></a> · <a href="#how-it-works"><b>How it works</b></a> · <a href="#try-it-in-2-minutes"><b>Try it</b></a> · <a href="#help-us-run-a-node"><b>Help us</b></a> · <a href="#questions"><b>Questions</b></a></p>
 
-**In development:** [Blurit v5](swarm/README.md) is a separate redesign in which no server owns a post and each post can cross several independent operators. It is not live yet.
+> [!WARNING]
+> **Blurit is an early test. Please post only test messages.**
+> The network is still tiny, and no outside expert has checked the security yet.
 
-## How Blurit compares
+## How it compares
 
-**[Explore all 36 alternatives, selection criteria and sources →](COMPARISON.md)**
+| | **Blurit** | Reddit | 4chan | Mastodon | Nostr |
+|---|:---:|:---:|:---:|:---:|:---:|
+| **Post without an account** | ✅ | ❌ | ✅ | ❌ | 🟡 Needs a personal key |
+| **Your posts are not tied to one name** | ✅ New key every time | ❌ | ✅ | ❌ | ❌ |
+| **Hides your internet address by default** | ✅ Through Tor | 🟡 Optional Tor address | ❌ | 🟡 Some servers | 🟡 Some servers |
+| **Hides the moment you post** | ✅ | ❌ | ❌ | ❌ | ❌ |
+| **Every post deletes itself** | ✅ 48 hours | ❌ | 🟡 As boards fill up | 🟡 If you turn it on | 🟡 Server decides |
+| **No single company owns it** | ✅ | ❌ | ❌ | ✅ | ✅ |
+| **Run by many different people** | ❌ **Not yet** | ❌ | ❌ | ✅ | ✅ |
+| **Many people use it** | ❌ **Not yet** | ✅ | ✅ | ✅ | ✅ |
 
-| Feature | **Blurit** | [4chan](COMPARISON.md#public-boards-and-forums) (18+) | [Reddit](COMPARISON.md#public-boards-and-forums) | [Lemmy](COMPARISON.md#federated-communities) | [Nostr](COMPARISON.md#federated-and-relay-networks) | [SimpleX Chat](COMPARISON.md#private-messaging) | [PrivateBin](COMPARISON.md#links-pastes-and-secrets) |
-|---|---|---|---|---|---|---|---|
-| **Public posts** | ✅ Public feed | ✅ Threads | Varies by community | ✅ Public threads | ✅ Public notes | ❌ Private chats | ❌ Link sharing |
-| **Post without a hosted login** | ✅ | ✅ | ❌ | ❌ | Signing keys | Local profile | ✅ On open servers |
-| **Public author identifier** | ❌ | Optional name | ✅ Username | ✅ Server account | ✅ Public key | No global ID | No public profile |
-| **Independent hosting** | ✅ Own board | ❌ | ❌ | ✅ Own server | ✅ Own relay | ✅ Own relay | ✅ Own server |
-| **Shared network across independent servers** | ✅\* | ❌ | ❌ | ✅ Federation | ✅ Relay network | ✅ Messaging relays | ❌ Separate installations |
-| **Automatic expiry** | ✅ 48 hours by default | As boards fill | Unverified | Default unverified | Optional, relay-dependent | ✅ Optional timers | ✅ Host-set timers |
-| **Author deletion** | ✅\* Private receipt | ✅ Where allowed | ✅ | ✅ Can restore | Request only | Request within 24 hours | ✅ Deletion token |
+✅ yes · 🟡 partly · ❌ no, or we found no such feature. Checked December 2026. [See the sources](#sources-for-the-comparison)
 
-\* **Experimental relay only.** The original Blurit runs as a standalone board and does not support author deletion. The experimental [relay 0.5.0](relay/START.md) supports federation when independent operators connect their servers and choose which ones to follow. To delete your own post, keep your private receipt. The server that first published it must be online to verify the receipt.
+**In short:** Blurit is designed to know less about you than the sites above. What it still needs is people.
 
-Posting without an account does not guarantee anonymity. Expiry and deletion may leave copies on other servers or devices.
+<p align="center"><img src="docs/screenshot.png" alt="The Blurit page with a writing box and example posts" width="760"><br><sub>The real page, with example posts</sub></p>
 
-## Host a Blurit board
+## How it works
 
-Start with a fresh Ubuntu 24.04 amd64 VPS and a domain. The [setup guide](INSTALL.md) shows the two DNS records you need and how to open ports 80 and 443. On the VPS run
+<p align="center"><img src="docs/how-it-works.svg" alt="On a normal website one company can know who you are and what you said. Blurit passes a locked message through three helpers, so that no single helper knows both. Today one person runs all three." width="100%"></p>
 
-```bash
-git clone https://github.com/varadTheDeveloper/blurit.git
-cd blurit
-sudo ./install.sh
+Think of a letter inside three locked envelopes. Each helper opens only one envelope and passes the rest on. **No helper sees both where the letter came from and what it says.**
+
+Your page also sends empty letters all the time. When you write something, it takes the place of an empty one, so someone watching your internet connection should not be able to tell that you posted.
+
+## Why should you trust us?
+
+**You shouldn't have to. Check instead.**
+
+- 🔍 **The code is public.** Anyone can read it.
+- ✍️ **Every release is signed.** The installer refuses a changed copy.
+- 🏠 **You can run it yourself.** Then you don't depend on our computers.
+- 🧅 **Use Tor Browser,** and your internet address never reaches our computers.
+
+**And here is what is not good yet:**
+
+- One person still runs all of the project's own computers.
+- Few people use it, so there is no crowd to hide in.
+- No independent expert has reviewed it. It was built mostly with AI, which is one more reason to check it.
+- Your writing style can still give you away.
+
+## Try it in 2 minutes
+
+1. Install [Tor Browser](https://www.torproject.org/download/). It is free.
+2. Copy one of these addresses into it. They all show the same board.
+   On a phone, copy and paste the whole address. One wrong letter, or `https` instead of `http`, shows "Unable to connect".
+3. Write a test message. It appears after a few minutes. That delay helps hide you.
+
+```
+http://2dfxgmt4exbajrsqqkuougycceov6ywe3vedchmap7ajxdh3qgzypjyd.onion
+http://kgujbjbfqtsnt4k3gzoducitxaar6hadge5dhgbxb4kxqo6u47lqbsid.onion
+http://7hepwfi3despel5zkct3enppxkug6lpw3q7uy6pi75voxfnckak72hyd.onion
 ```
 
-Pick **SQLite** for the simplest setup. Choose **Join Blurit** to find the live publisher automatically. Once both servers verify the connection and sync, posts from each board can appear on the other. Refresh the page to see new posts. Each board has room for 15 direct peers. Public copies can survive deletion.
+## Help us: run a node
 
-The default **Standalone** option keeps the feed separate. To start a separate network, choose **Accept connections** and give your publisher address to someone using **Custom publisher**. All three connected modes accept incoming links automatically. See [advanced setup](relay/START.md) for manual follow lists and separate hosts.
+A node is a helper that runs on your own computer. **Every new person makes Blurit safer for everyone.** You don't need to be technical. It is free, needs no account, and other nodes don't see your home internet address.
 
-## Original board FAQ
+**Windows:** open the Start menu, type `PowerShell`, open it, paste this line and press Enter.
 
-The FAQ below covers the original Blurit.
+```powershell
+irm https://raw.githubusercontent.com/varadTheDeveloper/blurit/swarm-v5/swarm/install.ps1 | iex
+```
 
-## Who can see my post?
+**Linux or Mac:** open Terminal, paste this line and press Enter. We have not tested it on a Mac yet.
 
-On the original Blurit, anyone who opens the feed can read your post. You can’t delete it yourself, and someone can save or share a copy. Leave out identifying details such as a school, phone number, or address.
+```sh
+curl -fsSL https://raw.githubusercontent.com/varadTheDeveloper/blurit/swarm-v5/swarm/install.sh | sh
+```
 
-## How long does my post stay up?
+**On your own computer:** the board opens in your browser. Keep the black window open while you want to help. To stop, close it.
 
-The [Worker settings](worker/wrangler.toml) set a 48-hour default and enable SQLite storage so posts survive restarts. Moderation or capacity limits can remove posts sooner. The [Worker](worker/src/index.js) checks hourly for expired posts and deletes them from the database. An open tab may still show them.
+**On a Linux server without a screen,** such as an Amazon EC2 instance or another VPS: use the same Linux line. Your node runs in the background, even after you log out. The installer shows you an address to open in Tor Browser on your own computer. You don't need to open any ports.
 
-## What does Blurit keep?
+**Good to know:** your computer will store and show public posts written by other people. Rules differ between countries, so check yours first.
 
-Each post record contains a number, text, posting time, report count, and hidden status. It contains no IP address. The feed uses no cookies, ads, analytics, or third-party scripts.
+## Questions
 
-The Worker temporarily keeps your IP address and last posting time in memory to enforce the default 15-second wait between posts. It clears old entries hourly. To prevent duplicate reports, it remembers your IP address and which posts you reported for roughly a day. Cloudflare may keep its own network logs.
+**Is it really anonymous?**
+Not fully yet. The design is ready, but it needs many people to run it and use it.
 
-## What if a post shares private information?
+**Do you keep logs about visitors?**
+No. You can't check that from outside, though, so please use Tor Browser or run your own node.
 
-Click **Report** on the post. The maintainer can remove it, and the board automatically hides posts that reach the report threshold. [Community rules](https://blurit-4tp.pages.dev/about/rules.html)
+**Can I delete my post?**
+Yes, if you save the private receipt you get. Copies that other people made will remain.
 
-Blurit is a non-commercial, open-source project. [FAQ](https://blurit-4tp.pages.dev/about/faq.html) · [Privacy page](https://blurit-4tp.pages.dev/about/privacy.html) · [Developer guide](worker/README.md) · [MIT license](LICENSE)
+**What about illegal or harmful posts?**
+Posts are text only, links are blocked and everything expires. Anyone can report a post, and each operator can hide it on their own computer. Nobody can remove a post everywhere.
+
+**How do you make money?**
+We don't. There are no ads and no coin.
+
+## For technical people
+
+<details>
+<summary><b>How it is built, its limits and the source code</b></summary>
+
+<br>
+
+- [Source code and full guide](swarm/README.md), in the `swarm` folder
+- [Known limits and measured attacks](swarm/THREATS.md)
+- [Guide for security auditors](swarm/AUDIT.md)
+- [Report a security problem privately](https://github.com/varadTheDeveloper/blurit/security/advisories/new)
+
+Each post is signed with its own one-time Ed25519 key. Fixed-size layered packets use X25519 with ML-KEM-768 and ChaCha20-Poly1305. They travel up to three stops with random delays and constant cover traffic. Every node keeps a full copy, and nodes reach each other as Tor onion services.
+
+**Older versions.** This repository still contains the first board, which [runs on Cloudflare](https://blurit-4tp.pages.dev/) with a separate feed, and the retired `relay` version with its `install.sh`. Please do not install the relay version. `blurit.space` is offline. [COMPARISON.md](COMPARISON.md) compares those older versions with 36 platforms.
+
+</details>
+
+### Sources for the comparison
+
+<details>
+<summary><b>Show the sources</b></summary>
+
+<br>
+
+- **Reddit:** [accounts are needed to post](https://support.reddithelp.com/hc/en-us/articles/360060416112-What-are-public-restricted-private-and-premium-only-communities), and its [privacy policy](https://www.reddit.com/policies/privacy-policy) covers the IP addresses it collects. It [launched a Tor address in 2022](https://forum.torproject.org/t/reddit-onion-service-launch/5305)
+- **4chan:** [its FAQ](https://www.4chan.org/faq) says names are optional, threads are removed as boards fill, and administrators can see IP addresses
+- **Mastodon:** [accounts](https://docs.joinmastodon.org/user/signup/), [optional Tor setup for servers](https://docs.joinmastodon.org/admin/optional/tor) and [automatic deletion, off by default](https://raw.githubusercontent.com/mastodon/mastodon/main/app/controllers/statuses_cleanup_controller.rb)
+- **Nostr:** [posts are signed with your key](https://github.com/nostr-protocol/nips/blob/master/01.md), [expiry is optional](https://github.com/nostr-protocol/nips/blob/master/40.md), and [servers see your IP address](https://foundation.xyz/blog/privacy-on-nostr) unless you hide it. Some servers offer Tor addresses
+
+You can hide your internet address yourself on many sites by using Tor or a VPN. The table compares what each one does by default. "Hides the moment you post" means sending constant dummy traffic. We found no such feature on the other sites. See a mistake? [Tell us](https://github.com/varadTheDeveloper/blurit/issues).
+
+</details>
+
+[MIT license](LICENSE)

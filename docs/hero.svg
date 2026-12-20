@@ -1,0 +1,28 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1200 460" role="img" aria-labelledby="t d" font-family="Verdana, Geneva, DejaVu Sans, sans-serif">
+  <title id="t">Blurit. Say it without a name.</title>
+  <desc id="d">A public board with no account, owned by no company. Posts are gone in 48 hours. Experimental alpha.</desc>
+  <rect width="1200" height="460" rx="18" fill="#f6f6ef"/>
+  <path d="M18 0h1164a18 18 0 0 1 18 18v54H0V18A18 18 0 0 1 18 0z" fill="#ff6600"/>
+  <text x="40" y="49" font-size="34" font-weight="bold" fill="#111">blurit</text>
+  <rect x="880" y="17" width="284" height="38" rx="19" fill="#111"/>
+  <text x="1022" y="43" font-size="18" font-weight="bold" fill="#fff" text-anchor="middle">EXPERIMENTAL ALPHA</text>
+  <text x="600" y="172" font-size="62" font-weight="bold" fill="#111" text-anchor="middle">Say it without a name.</text>
+  <text x="600" y="222" font-size="27" fill="#444" text-anchor="middle">A public board that no company owns.</text>
+  <g fill="#fff" stroke="#e0ded2" stroke-width="2">
+    <rect x="60" y="268" width="340" height="150" rx="14"/>
+    <rect x="430" y="268" width="340" height="150" rx="14"/>
+    <rect x="800" y="268" width="340" height="150" rx="14"/>
+  </g>
+  <g fill="none" stroke="#e65c00" stroke-width="7" stroke-linecap="round" stroke-linejoin="round">
+    <circle cx="120" cy="322" r="17"/><path d="M88 380c0-40 64-40 64 0"/><path d="M84 300l74 82"/>
+    <path d="M490 312v56M490 340l-30 30M490 340l30 30"/><circle cx="490" cy="308" r="9"/><circle cx="456" cy="374" r="9"/><circle cx="524" cy="374" r="9"/>
+    <circle cx="860" cy="343" r="35"/><path d="M860 322v22l15 10"/>
+  </g>
+  <g fill="#111" font-size="25" font-weight="bold">
+    <text x="182" y="334">No account</text><text x="552" y="334">No company</text><text x="916" y="334">Gone in 48h</text>
+  </g>
+  <g fill="#555" font-size="17">
+    <text x="182" y="366">No email. No phone.</text><text x="552" y="366">Many copies.</text><text x="916" y="366">Posts delete</text>
+    <text x="182" y="390">No profile.</text><text x="552" y="390">Anyone can host one.</text><text x="916" y="390">themselves.</text>
+  </g>
+</svg>
