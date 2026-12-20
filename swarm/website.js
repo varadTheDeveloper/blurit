@@ -14,6 +14,7 @@ import { homedir } from 'node:os';
 import { join } from 'node:path';
 import { socks } from './net.js';
 import { addressType } from './route.js';
+import { typed } from './say.js';
 
 const CADDY = '2.11.9';
 const BUILDS = {
@@ -21,8 +22,7 @@ const BUILDS = {
   arm64: ['arm64', '5e377cff994fc9362a6fcf695c53f226cfca3a3ef85bd3a3687cf252d6310165']
 };
 const UNIT = 'blurit-web';
-// The command as people must type it, without showing their user name.
-const CMD = process.env.BLURIT_DIR ? join(process.env.BLURIT_DIR, 'blurit').replace(homedir() + '/', '~/') : 'blurit';
+const CMD = typed();
 const wait = ms => new Promise(resolve => setTimeout(resolve, ms));
 
 export function parseDomain(input) {

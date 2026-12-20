@@ -122,7 +122,7 @@ Use the same `--family` on every node you own. It tells visitors not to treat yo
 | Hide a post on your node | `~/.blurit-node/blurit hide KEY` | `& "$env:LOCALAPPDATA\BluritNode\blurit.cmd" hide KEY` |
 | Delete Blurit from your computer | `~/.blurit-node/blurit uninstall` | `& "$env:LOCALAPPDATA\BluritNode\blurit.cmd" uninstall` |
 
-On Windows, use a new PowerShell window, not the black "Blurit node" one. From the source code, use `node blurit.js status`, `flagged` or `hide KEY`.
+On Windows, use a new PowerShell window, not the black "Blurit node" one. From the source code, use `node blurit.js status`, `flagged` or `hide KEY`. `flagged` shows the complete line that hides each post. Scripts can add `--json` to `status` and `flagged`.
 
 A report takes a few minutes to arrive and does not say who sent it. It goes only to the node whose page the reader had open. Hidden posts stay hidden after a restart: your node keeps their keys, without the text, until they expire. A page that was already open shows a hidden post until it is reloaded.
 

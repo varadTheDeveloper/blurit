@@ -244,6 +244,7 @@ test('the log hides arrival order, hidden posts and expired posts', async () => 
   assert.ok(store.hide(keys[0]));
   assert.equal(store.put(items.find(i => i.key === keys[0])), false, 'a hidden post cannot return');
   assert.equal(store.log(0, now).items.length, 7);
+  assert.deepEqual([store.size(), store.readable()], [8, 7]);
   const page = store.log(0, now, 3);
   assert.equal(page.more, true);
   assert.equal(store.log(page.next, now).items.length, 4);

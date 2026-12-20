@@ -125,8 +125,24 @@ START
   echo
   if [ -n "${BLURIT_NO_START:-}" ]; then echo "Installed. Start it any time with: $SHOWN/blurit"; return; fi
   if background; then service; return; fi
-  echo "Installed. Start it any time with: $SHOWN/blurit"
+  echo "Installed. Your node starts now, and the board opens in your browser."
+  echo
+  echo "Start it again: $SHOWN/blurit"
+  echo "More commands, for a second terminal window:"
+  everyday
+  if grep -qi microsoft /proc/version 2>/dev/null; then
+    echo
+    echo "This is Linux inside Windows. Run Blurit once per computer: here or in Windows, not both."
+  fi
+  echo
   exec "$DIR/blurit"
+}
+
+everyday() {
+  echo "Check it:       $SHOWN/blurit status"
+  echo "See reports:    $SHOWN/blurit flagged"
+  echo "Hide a post:    $SHOWN/blurit hide KEY"
+  echo "Delete Blurit:  $SHOWN/blurit uninstall"
 }
 
 # A server has no screen and its terminal closes when you log out.
@@ -166,12 +182,9 @@ UNIT
   echo "Your node is running. Open this address in Tor Browser on any computer:"
   echo "  $("$DIR/blurit" address)"
   echo
-  echo "Check it:       $SHOWN/blurit status"
   echo "Stop it:        $SHOWN/blurit stop"
   echo "Start it:       $SHOWN/blurit start"
-  echo "See reports:    $SHOWN/blurit flagged"
-  echo "Hide a post:    $SHOWN/blurit hide KEY"
-  echo "Delete Blurit:  $SHOWN/blurit uninstall"
+  everyday
   if [ -f "$DIR/data/website" ]; then echo; "$DIR/blurit" website || true
   else echo "Have a domain? Open your node to normal browsers: $SHOWN/blurit website DOMAIN"; fi
   [ "$stays" = yes ] || echo "To keep it running after you log out, run: sudo loginctl enable-linger $(id -un)"

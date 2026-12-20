@@ -20,6 +20,7 @@ export function openStore({ file = ':memory:', capacity = 20_000, bits = WORK, h
   const q = Object.fromEntries(Object.entries({
     get: 'SELECT * FROM records WHERE key=?',
     count: 'SELECT COUNT(*) AS n FROM records',
+    readable: 'SELECT COUNT(*) AS n FROM records WHERE gone=0 AND hidden=0',
     insert: 'INSERT INTO records(key,at,digest,work,gone,body) VALUES (?,?,?,?,?,?)',
     replace: 'UPDATE records SET at=?,digest=?,work=?,gone=?,body=?,seq=NULL,flagged=0 WHERE key=?',
     weakest: 'SELECT key,work FROM records ORDER BY work, at LIMIT 1',
@@ -55,6 +56,7 @@ export function openStore({ file = ':memory:', capacity = 20_000, bits = WORK, h
   return {
     epoch, floor, close: () => db.close(),
     size: () => q.count.get().n,
+    readable: () => q.readable.get().n,   // without withdrawn and hidden posts
 
     // True when this exact record was already checked, or can change nothing.
     // Peers repeat each other, and checking the work again is slow.

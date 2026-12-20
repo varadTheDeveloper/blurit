@@ -12,6 +12,7 @@ import { openStore } from './store.js';
 import { findTor, startTor } from './tor.js';
 import { digest, fingerprints, loadPage, portable } from './page.js';
 import { TTL, decode, networkName, publicKey } from './core.js';
+import { flaggedText, statusText, typed } from './say.js';
 import { savedWebsite, website } from './website.js';
 
 const HELP = `Blurit node
@@ -37,6 +38,7 @@ Options
   --bind ADDRESS    listening address (default: 127.0.0.1)
   --data DIR        keys and settings (default: data)
   --family NAME     same name on every node you own, so routes avoid pairing them
+  --json            show status and flagged as JSON, for scripts
   --anchor ID       node ID that page visitors should route through (repeatable)
   --keep            store posts on disk instead of only in memory
   --tor             require Tor and send every outgoing connection through it
@@ -58,7 +60,7 @@ async function main() {
       data: { type: 'string', default: 'data' }, family: { type: 'string' },
       anchor: { type: 'string', multiple: true, default: [] }, keep: { type: 'boolean', default: false },
       'default-seeds': { type: 'boolean', default: true }, open: { type: 'boolean', default: false },
-      tor: { type: 'boolean' }, onion: { type: 'boolean', default: true },
+      json: { type: 'boolean', default: false }, tor: { type: 'boolean' }, onion: { type: 'boolean', default: true },
       local: { type: 'boolean', default: false }, help: { type: 'boolean', short: 'h' }
     }
   });
@@ -84,11 +86,15 @@ async function main() {
     return console.log(`Saved ${file}\nSHA-256 ${digest(html)}`);
   }
   if (['status', 'flagged', 'hide'].includes(command)) {
-    const { port: control, token } = JSON.parse(readFileSync(join(dir, 'control.json'), 'utf8'));
+    const stopped = () => { throw Error('Your node is not running. Start it first, then run this again.'); };
+    let control, token;
+    try { ({ port: control, token } = JSON.parse(readFileSync(join(dir, 'control.json'), 'utf8'))); } catch { stopped(); }
     const response = await fetch(`http://127.0.0.1:${control}/${command}${args[0] ? '/' + args[0] : ''}`,
-      { method: command === 'hide' ? 'POST' : 'GET', headers: { Authorization: token } });
+      { method: command === 'hide' ? 'POST' : 'GET', headers: { Authorization: token } }).catch(stopped);
     if (!response.ok) throw Error(command === 'hide' ? 'No such post here. Copy the whole key, or it may be hidden already.' : 'The running node refused this request');
-    return console.log(await response.text());
+    const body = await response.text();
+    if (command === 'hide') return console.log('Hidden on this node. Other nodes still show it.');
+    return console.log(o.json ? body : (command === 'status' ? statusText : list => flaggedText(list, typed()))(JSON.parse(body)));
   }
   if (command === 'website') return website(args, dir);
   if (!['run', 'audit'].includes(command)) throw Error('Unknown command. Use --help.');
@@ -187,7 +193,7 @@ async function main() {
     const send = (status, value) => res.writeHead(status).end(value);
     if (!timingSafeEqual(hash(req.headers.authorization ?? ''), hash(token))) return send(401, '');
     if (req.method === 'GET' && req.url === '/status') return send(200, JSON.stringify({
-      posts: store.size(), nodes: node.nodes().length, offered: node.usable().length,
+      posts: store.readable(), records: store.size(), nodes: node.nodes().length, offered: node.usable().length,
       peers: node.peers().length, ...node.stats
     }));
     if (req.method === 'GET' && req.url === '/flagged') return send(200, JSON.stringify(
@@ -228,7 +234,8 @@ async function main() {
   process.once('SIGINT', stop);
   process.once('SIGTERM', stop);
   await node.start();
-  console.log(`Connected to ${node.nodes().length} node(s).`);
+  const others = node.nodes().length;
+  console.log(`Connected to ${others} other node${others === 1 ? '' : 's'}.`);
   // Someone who just installed this does not know what the window is for.
   if (o.open) console.log('\nYour node is running. Keep this window open, or minimize it.\nClosing it turns your node off.');
 }

@@ -86,11 +86,16 @@ console.log('Genuine Blurit ' + r.version);
 
     Push-Location $app
     $oldCache = $env:npm_config_cache
+    $title = $Host.UI.RawUI.WindowTitle   # npm changes it and leaves it like that
     try {
       $env:npm_config_cache = "$work\npm"
       & "$nodeDir\node.exe" "$nodeDir\node_modules\npm\bin\npm-cli.js" ci --ignore-scripts --omit=dev --no-fund --no-audit --loglevel=silent | Out-Null
       if ($LASTEXITCODE -ne 0) { throw 'Could not install the libraries.' }
-    } finally { $env:npm_config_cache = $oldCache; Pop-Location }
+    } finally {
+      $env:npm_config_cache = $oldCache
+      Pop-Location
+      if ($title) { $Host.UI.RawUI.WindowTitle = $title }
+    }
 
     # Swap in the new version only after everything above worked.
     if (Test-Path "$dir\app.old") { Remove-Item -Recurse -Force "$dir\app.old" }
@@ -104,6 +109,7 @@ console.log('Genuine Blurit ' + r.version);
 rem Starts your node. Extra options are passed on, for example: blurit status
 rem This deletes the file itself, so (goto) first makes Windows stop reading it.
 if /i "%~1"=="uninstall" ((goto) 2>nul & "%SystemRoot%\System32\WindowsPowerShell\v1.0\powershell.exe" -NoProfile -ExecutionPolicy Bypass -File "%~dp0app\uninstall.ps1" "%~dp0.")
+set "BLURIT_DIR=%~dp0."
 set "TOR_BIN=%~dp0tor-$tor\tor\tor.exe"
 set "MODE=--tor --open"
 for %%c in (status flagged hide website audit page fingerprint) do if /i "%~1"=="%%c" set "MODE="
