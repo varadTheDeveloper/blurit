@@ -4,7 +4,7 @@
 
 <p align="center">Free · Open source · No ads · No coin</p>
 
-<p align="center"><a href="#how-it-compares"><b>Compare</b></a> · <a href="#how-it-works"><b>How it works</b></a> · <a href="#try-it-in-2-minutes"><b>Try it</b></a> · <a href="#help-us-run-a-node"><b>Help us</b></a> · <a href="#questions"><b>Questions</b></a></p>
+<p align="center"><a href="#how-it-compares"><b>Compare</b></a> · <a href="#how-it-works"><b>How it works</b></a> · <a href="#try-it-now"><b>Try it</b></a> · <a href="#help-us-run-a-node"><b>Help us</b></a> · <a href="#questions"><b>Questions</b></a></p>
 
 > [!WARNING]
 > **Blurit is an early test. Please post only test messages.**
@@ -53,10 +53,14 @@ Your page also sends empty letters all the time. When you write something, it ta
 - No independent expert has reviewed it. It was built mostly with AI, which is one more reason to check it.
 - Your writing style can still give you away.
 
-## Try it in 2 minutes
+## Try it now
+
+**The quick way:** open **[blurit.space](https://blurit.space)** in any browser. Nothing to install. If it does not open, try [two.blurit.space](https://two.blurit.space) or [three.blurit.space](https://three.blurit.space). They show the same board from other servers. Our server can see your internet address this way, like on any normal website.
+
+**The private way:** use Tor Browser. It hides your internet address, also from us.
 
 1. Install [Tor Browser](https://www.torproject.org/download/). It is free.
-2. Copy one of these addresses into it. They all show the same board.
+2. Copy one of these addresses into it. They all show the same board as the websites.
    On a phone, copy and paste the whole address. One wrong letter, or `https` instead of `http`, shows "Unable to connect".
 3. Write a test message. It appears after a few minutes. That delay helps hide you.
 
@@ -94,7 +98,7 @@ curl -fsSL https://raw.githubusercontent.com/varadTheDeveloper/blurit/swarm-v5/s
 Not fully yet. The design is ready, but it needs many people to run it and use it.
 
 **Do you keep logs about visitors?**
-No. You can't check that from outside, though, so please use Tor Browser or run your own node.
+No. You can't check that from outside, though. On our websites the server has to see your internet address to answer you. If that matters to you, please use Tor Browser or run your own node.
 
 **Can I delete my post?**
 Yes, if you save the private receipt you get. Copies that other people made will remain.
@@ -119,7 +123,7 @@ We don't. There are no ads and no coin.
 
 Each post is signed with its own one-time Ed25519 key. Fixed-size layered packets use X25519 with ML-KEM-768 and ChaCha20-Poly1305. They travel up to three stops with random delays and constant cover traffic. Every node keeps a full copy, and nodes reach each other as Tor onion services.
 
-**Older versions.** This repository still contains the first board, which [runs on Cloudflare](https://blurit-4tp.pages.dev/) with a separate feed, and the retired `relay` version with its `install.sh`. Please do not install the relay version. `blurit.space` is offline. [COMPARISON.md](COMPARISON.md) compares those older versions with 36 platforms.
+**Older versions.** This repository still contains the first board, which [runs on Cloudflare](https://blurit-4tp.pages.dev/) with a separate feed, and the retired `relay` version with its `install.sh`. Please do not install the relay version. [COMPARISON.md](COMPARISON.md) compares those older versions with 36 platforms.
 
 </details>
 
