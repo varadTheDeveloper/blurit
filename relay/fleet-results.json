@@ -1,1 +1,0 @@
-{"ok":true,"mode":"open","nodes":16,"entries":16,"sqliteDatabases":16,"published":2,"replicated":16,"deleted":16,"offline":1,"survivingReplicas":15,"ohttpRequests":50,"timingsMs":{"ready":3408,"firstPublished":7814,"allReplicated":28276,"deleteAccepted":47862,"allDeleted":68286,"firstOffline":68298,"secondPublished":88171,"survivorsVerified":108314,"total":108389}}

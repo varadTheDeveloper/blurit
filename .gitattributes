@@ -1,5 +1,2 @@
-install.sh text eol=lf
-relay/deploy/Caddyfile text eol=lf
-relay/deploy/*.service text eol=lf
 # Release signatures cover exact bytes.
 swarm/** text eol=lf

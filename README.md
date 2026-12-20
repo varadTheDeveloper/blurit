@@ -2,9 +2,11 @@
 
 <h3 align="center">Built so that you don't have to trust us.</h3>
 
-<p align="center">Free · Open source · No ads · No coin</p>
+<p align="center"><a href="https://blurit.space"><img src="docs/open.svg" alt="Open the board: blurit.space" width="300"></a><br><sub>Nothing to install · Free · Open source · No ads · No coin</sub></p>
 
-<p align="center"><a href="#how-it-compares"><b>Compare</b></a> · <a href="#how-it-works"><b>How it works</b></a> · <a href="#try-it-now"><b>Try it</b></a> · <a href="#help-us-run-a-node"><b>Help us</b></a> · <a href="#questions"><b>Questions</b></a></p>
+**New here?** Step-by-step guides with pictures: [Use Blurit](docs/guides/1-use-blurit.md) · [Run it on your computer](docs/guides/2-your-computer.md) · [Run it on a VPS](docs/guides/3-vps.md)
+
+**Technical?** One-time keys, layered encryption, constant cover traffic, Tor between nodes and a full copy on every node: [Code and design](swarm/README.md) · [Known limits](swarm/THREATS.md) · [For auditors](swarm/AUDIT.md)
 
 > [!WARNING]
 > **Blurit is an early test. Please post only test messages.**
@@ -50,10 +52,12 @@ Your page also sends empty letters all the time. When you write something, it ta
 
 - One person still runs all of the project's own computers.
 - Few people use it, so there is no crowd to hide in.
-- No independent expert has reviewed it. It was built mostly with AI, which is one more reason to check it.
+- No independent expert has reviewed it yet. It was built with AI under human guidance, which is one more reason to check the code.
 - Your writing style can still give you away.
 
 ## Try it now
+
+[Guide with pictures](docs/guides/1-use-blurit.md)
 
 **The quick way:** open **[blurit.space](https://blurit.space)** in any browser. Nothing to install. If it does not open, try [two.blurit.space](https://two.blurit.space) or [three.blurit.space](https://three.blurit.space). They show the same board from other servers. Our server can see your internet address this way, like on any normal website.
 
@@ -73,6 +77,8 @@ http://7hepwfi3despel5zkct3enppxkug6lpw3q7uy6pi75voxfnckak72hyd.onion
 ## Help us: run a node
 
 A node is a helper that runs on your own computer. **Every new person makes Blurit safer for everyone.** You don't need to be technical. It is free, needs no account, and other nodes don't see your home internet address.
+
+Guides with pictures: [your own computer](docs/guides/2-your-computer.md) · [a VPS, with your own website](docs/guides/3-vps.md)
 
 **Windows:** open the Start menu, type `PowerShell`, open it, paste this line and press Enter.
 
@@ -123,7 +129,7 @@ We don't. There are no ads and no coin.
 
 Each post is signed with its own one-time Ed25519 key. Fixed-size layered packets use X25519 with ML-KEM-768 and ChaCha20-Poly1305. They travel up to three stops with random delays and constant cover traffic. Every node keeps a full copy, and nodes reach each other as Tor onion services.
 
-**Older versions.** This repository still contains the first board, which [runs on Cloudflare](https://blurit-4tp.pages.dev/) with a separate feed, and the retired `relay` version with its `install.sh`. Please do not install the relay version. [COMPARISON.md](COMPARISON.md) compares those older versions with 36 platforms.
+**Older versions.** The first board and the `relay` version are retired. Their code is only in the [history](https://github.com/varadTheDeveloper/blurit/tree/43d38d4). Please do not install them.
 
 </details>
 

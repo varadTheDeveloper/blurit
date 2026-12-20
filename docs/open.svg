@@ -1,0 +1,4 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 380 64" width="380" height="64" role="img" aria-label="Open the board" font-family="Verdana, Geneva, DejaVu Sans, sans-serif">
+  <rect x="1.5" y="1.5" width="377" height="61" rx="12" fill="#ff6600" stroke="#a34700" stroke-width="3"/>
+  <text x="190" y="41" font-size="25" font-weight="bold" fill="#111" text-anchor="middle">Open the board →</text>
+</svg>
