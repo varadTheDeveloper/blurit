@@ -2,6 +2,7 @@
 // the page. All nodes run the same code and none has special powers.
 import http from 'node:http';
 import { createHash, createHmac, randomBytes } from 'node:crypto';
+import { isIPv6 } from 'node:net';
 import { WORK, check, encode, publicKey, sign, verified, verifyRecord } from './core.js';
 import { CELL, MAX_HOPS, cellTag, mixKeys, open } from './cell.js';
 import {
@@ -42,14 +43,26 @@ function buckets(rate, burst, max = 20_000) {
   };
 }
 
+// One home or server usually holds a whole /64 of IPv6 addresses, so all of
+// them share one allowance.
+export function network(ip) {
+  if (!isIPv6(ip)) return ip;
+  const [head, tail] = new URL(`http://[${ip.split('%')[0]}]`).hostname.slice(1, -1).split('::');
+  const left = head ? head.split(':') : [];
+  const right = tail ? tail.split(':') : [];
+  const all = tail === undefined ? left : [...left, ...Array(8 - left.length - right.length).fill('0'), ...right];
+  return all.slice(0, 4).join(':') + '::/64';
+}
+
 export function createNode({
   net, secret, store, request, url = null, family, seeds = [], known = [], remember = () => {}, assets = new Map(), onion = null,
-  trustProxy = false, local = false, bits = WORK, clock = Date.now, times = {}, limits = {},
+  web = null, local = false, bits = WORK, clock = Date.now, times = {}, limits = {},
   config = {}, log = () => {}
 }) {
   const T = { ...TIMES, ...times };
   const id = publicKey(secret);
   if (url) addressType(url, local);
+  if (web) addressType(web, local);
   const salt = randomBytes(32);
   const nodes = new Map();         // id -> descriptor confirmed by calling it
   const since = new Map();         // id -> when this node first confirmed it
@@ -379,16 +392,18 @@ export function createNode({
     send: async cell => { receive(cell); }
   });
 
-  function from(req) {
+  // Only the HTTPS proxy's own door may say who a visitor is. Someone arriving
+  // through Tor could otherwise invent addresses and get a fresh allowance each time.
+  function from(req, proxied) {
     let ip = req.socket.remoteAddress ?? '';
     if (ip.startsWith('::ffff:')) ip = ip.slice(7);
-    if (trustProxy && (ip === '::1' || ip.startsWith('127.'))) {
+    if (proxied && (ip === '::1' || ip.startsWith('127.'))) {
       const forwarded = req.headers['x-forwarded-for']?.split(',').at(-1).trim();
       if (forwarded) ip = forwarded;
     }
     // Everyone arriving through Tor looks local, so they share one allowance.
     if (ip === '::1' || ip.startsWith('127.')) return null;
-    return createHmac('sha256', salt).update(ip).digest('base64url');
+    return createHmac('sha256', salt).update(network(ip)).digest('base64url');
   }
 
   async function body(req, size) {
@@ -402,8 +417,8 @@ export function createNode({
     return Buffer.concat(chunks, length);
   }
 
-  async function handle(req, res) {
-    const who = from(req);
+  async function handle(req, res, proxied) {
+    const who = from(req, proxied);
     const now = clock();
     const { pathname, searchParams } = new URL(req.url, 'http://node.invalid');
     const reply = (status, data, type = JSON_TYPE) => {
@@ -417,7 +432,7 @@ export function createNode({
     // Host and Origin stops other websites from finding or using a home node.
     const host = req.headers.host ?? '';
     const home = !local && /^(?:127\.0\.0\.1|localhost)(?::\d+)?$/.test(host);
-    const known = home || local || [url, onion].some(u => u && new URL(u).host === host);
+    const known = home || local || [url, onion, web].some(u => u && new URL(u).host === host);
     if (!known || (home && req.headers.origin !== undefined && req.headers.origin !== 'http://' + host))
       return reply(403, { error: 'Forbidden' });
     if (pathname.startsWith('/v5/') && !home) {
@@ -445,7 +460,7 @@ export function createNode({
         return reply(200, doc);
       }
       if (pathname === '/v5/config') return reply(200, {
-        net, bits, anchors: [], ...config, local: home, time: now
+        net, bits, anchors: [], ...config, local: home, onion, time: now
       });
       const asset = assets.get(pathname);
       if (!asset) return reply(404, { error: 'Not found' });
@@ -453,6 +468,8 @@ export function createNode({
         "default-src 'none'; script-src 'self'; style-src 'self'; connect-src 'self'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'");
       res.setHeader('Cross-Origin-Opener-Policy', 'same-origin');
       if (onion && pathname === '/') res.setHeader('Onion-Location', onion + '/');
+      // Posts disappear within 48 hours. Ask search engines not to keep them.
+      res.setHeader('X-Robots-Tag', 'noarchive, nosnippet');
       return reply(200, asset.body, asset.type);
     }
     if (req.method !== 'POST') return reply(405, { error: 'Not allowed' });
@@ -486,8 +503,10 @@ export function createNode({
     return reply(404, { error: 'Not found' });
   }
 
-  function handler(req, res) {
-    handle(req, res).catch(() => {
+  const handler = (req, res) => answer(req, res, false);
+  const proxied = (req, res) => answer(req, res, true);
+  function answer(req, res, behindProxy) {
+    handle(req, res, behindProxy).catch(() => {
       if (!res.headersSent) res.writeHead(400, { 'Content-Type': JSON_TYPE }).end('{"error":"Invalid request"}');
       else res.destroy();
     });
@@ -506,7 +525,7 @@ export function createNode({
 
   rotate();
   return {
-    id, handler, stats, sync, discover, refresh, rotate, accept,
+    id, handler, proxied, stats, sync, discover, refresh, rotate, accept,
     descriptor: () => self,
     nodes: live,
     usable,
@@ -545,10 +564,10 @@ export function createNode({
   };
 }
 
-export function listen(node, port, host = '127.0.0.1') {
+export function listen(handler, port, host = '127.0.0.1') {
   const server = http.createServer({
     maxHeaderSize: 8192, headersTimeout: 10_000, requestTimeout: 20_000, keepAliveTimeout: 5000
-  }, node.handler);
+  }, handler);
   server.maxConnections = 2000;
   return new Promise((resolve, reject) => {
     server.once('error', reject);

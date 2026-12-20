@@ -6,7 +6,7 @@ import netModule from 'node:net';
 import { createPost, createRemoval, publicKey, randomBytes } from './core.js';
 import { CELL, seal } from './cell.js';
 import { chooseRoute, withDelays } from './route.js';
-import { createNode } from './node.js';
+import { createNode, network as subnet } from './node.js';
 import { createRequest } from './net.js';
 import { openStore } from './store.js';
 import { loadPage, portable } from './page.js';
@@ -245,6 +245,43 @@ test('visitors are limited, and other websites cannot use a home node', async t 
   assert.equal((await ask({ Origin: 'https://attacker.net' })).statusCode, 403);
   const page = await fetch(home.url + '/');
   assert.match(page.headers.get('content-security-policy'), /default-src 'none'/);
+});
+
+test('only the website door believes a forwarded address', async t => {
+  const onion = 'http://' + 'a'.repeat(56) + '.onion';
+  const web = 'https://board.example.org';
+  const { node } = await launch(t, { local: false, open: false, onion, web,
+    limits: { readRate: 0, readBurst: 3, onionRate: 0, onionBurst: 3 } });
+  const door = http.createServer(node.proxied);
+  const plain = http.createServer(node.handler);
+  for (const s of [door, plain]) {
+    await new Promise(resolve => s.listen(0, '127.0.0.1', resolve));
+    t.after(() => { s.closeAllConnections(); s.close(); });
+  }
+  const ask = (s, host, ip) => new Promise((resolve, reject) => http.get({
+    host: '127.0.0.1', port: s.address().port, path: '/v5/config', agent: false,
+    headers: { Host: host, ...(ip ? { 'X-Forwarded-For': ip } : {}) }
+  }, res => { res.resume(); res.on('end', () => resolve(res.statusCode)); }).on('error', reject));
+  const times = async (n, fn) => { const all = []; for (let i = 0; i < n; i++) all.push(await fn(i)); return all; };
+
+  // Each website visitor has a separate allowance, and one cannot use up another's.
+  assert.deepEqual(await times(4, () => ask(door, 'board.example.org', '8.8.8.8')), [200, 200, 200, 429]);
+  assert.equal(await ask(door, 'board.example.org', '9.9.9.9'), 200);
+  // Only the last address counts. Anything before it was written by the visitor.
+  assert.equal(await ask(door, 'board.example.org', '1.2.3.4, 8.8.8.8'), 429);
+  // One IPv6 network is one visitor.
+  assert.deepEqual(await times(4, i => ask(door, 'board.example.org', `2001:db8:1:2::${i + 1}`)), [200, 200, 200, 429]);
+  // Through Tor, invented addresses do not help, even with the website's name.
+  assert.deepEqual(await times(4, i => ask(plain, i % 2 ? 'board.example.org' : onion.slice(7), `7.7.7.${i}`)), [200, 200, 200, 429]);
+  assert.equal(await ask(door, 'other.example.org', '5.5.5.5'), 403);
+});
+
+test('IPv6 addresses are grouped by network', () => {
+  assert.equal(subnet('8.8.8.8'), '8.8.8.8');
+  assert.equal(subnet('2001:db8:1:2:3:4:5:6'), '2001:db8:1:2::/64');
+  assert.equal(subnet('2001:0DB8:0001:0002::9'), '2001:db8:1:2::/64');
+  assert.equal(subnet('2001:db8::1'), '2001:db8:0:0::/64');
+  assert.equal(subnet('2001:db8::1%eth0'), '2001:db8:0:0::/64');
 });
 
 test('malformed requests never crash a node', async t => {

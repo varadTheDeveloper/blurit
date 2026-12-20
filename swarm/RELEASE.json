@@ -1,25 +1,25 @@
 {
  "v": 1,
- "version": "0.4.5",
+ "version": "0.4.6",
  "files": {
   ".dockerignore": "686f0761fa89eb347ee6b573e9c99b48e90e69fabc352a0dbd716ba91c3831de",
   ".gitignore": "5940bf0980f1fd8e7aabb5e7f818be82d4cedf1bf5c1b7312bd49b1e7cfaa728",
   "AUDIT.md": "1036520bbf4eee314762481161c9d210a77ac9c2501371f0fba8925671800a77",
   "Dockerfile": "cae576e57c8dd38487387d99e035c73d362fbc4e8bc68fc0c4da21d1b8538510",
-  "README.md": "72b5a2781d3f044b93d7ce763e8f4c310b091285f4a83b25ec97d774a18c4a62",
+  "README.md": "18f10ee8a0442d36ad4528ac58bc2f6cb7ef75ab9ee44a2356df8eb13208ee95",
   "SECURITY.md": "6d99573db14b9f8b289b50f9b137fff79cfa76fd43ed3f9259f31e7536040464",
   "THREATS.md": "b6f743a387f4a2fc02cf2c984ec717ed004ef94309dc25553baf037104d6e61d",
-  "blurit.js": "5dfa7e83cebcce585fd98c00c4d7e0ab71b5cf99349b76cf381555a4ee05c752",
+  "blurit.js": "ff825f9983ccd477503ebd35a64e2efaeaa1a5ecc52a4851a34341ea47095a16",
   "cell.js": "d11706ec199613a480b73405f8dea9047217349890ae4ea4c191d93151ce320f",
   "core.js": "e00d33fa3af80e18f738177eae8a205247678a9a1eb7a0bdc7125a603030d6fa",
   "core.test.js": "0bec509774783f819ac08c20524c094e6f0324785d95c386ed125a9f8010e712",
   "install.ps1": "7517b6b6bb8ee29a300d3efa6d883335a153925111ddf9cf2ffbae48133af486",
   "install.sh": "1cea1f901ba5e6972fe8c367c74b2d6218ea763882d27cfd9f9ffa6dc9227d8e",
   "net.js": "abae694c6ee6ca5457ddfa0c0e8c0e87d3e99b18e445310e9a3a2cb4f3976576",
-  "node.js": "8c5c828c40605d7888f2828e18680a91b45df1c707582c44e45133778d4112fc",
-  "node.test.js": "74558b877aaabb0c2827121f4476caab586f6c2655566fb4f9973915700985ed",
-  "package-lock.json": "0db34b3fa8629c63897999e1c19a468e8a9d5c8aa59215a21ca85450eeabcbc2",
-  "package.json": "d46aefb1ed00bcfedc6e74695e3b07544d979cf36d0f169e6d2412dafcaa9444",
+  "node.js": "8efbc0036a8b55d7baef372748acbf474b9cd00d77412bbf698c08af45c79cf0",
+  "node.test.js": "8a8bd5f8ee115fc71e3d6b19700ee8ee95e6a69e334676019994cd64bbb6c953",
+  "package-lock.json": "ef113d71e43d15af771cac9cdceff60732e75fc2ebf26cfe3811ffc0de2ec3a4",
+  "package.json": "49cad3c3a1315051d4253e7e6062e010d8c294dc6030b973dc1ea46eb90486b9",
   "page.js": "45247e67e142178a8a41fe911e1d04425c638a995d6b86f35e4792b1a853bfd0",
   "release.js": "7454f8f82424bd89d1528cedf69a8c149a084037625248ee5c5425815dbc7d97",
   "release.pub": "f1408bae6c3687cdb2e2703018a72bc24f0c3f16f7a15667a54537963ac802ef",
@@ -30,14 +30,14 @@
   "store.js": "b6cbfb555b38a5f43be963dcef0de46ac4b6f1055e6b5f0f34725af80744beb5",
   "stress.js": "f3da602c66e39744f1ca8b7fd5af9f5b2d50a0257fac47abeafdce6f26264ced",
   "tor.js": "04223219c5ad21690b2f01403cdd41f30d95ee384e9981444e035134b699a845",
-  "web/app.js": "acf4042e4dce477989d636a82c2aacbdc8793df0bfbdcb2a01d6571d6a0adc60",
-  "web/index.html": "d8cdc1549dc40da09ec0cb41e63a7d403bff7b133ecad999bebd6cffbcec37f1",
-  "web/style.css": "047cccd92500c937c9ecc5c33e8389ef7a538afa175b7b11d09450afa3ab019e"
+  "web/app.js": "01a564e874bb7a74f42bc44eed2a004b0410f727762dc67c56c3c53e913407da",
+  "web/index.html": "018feadbaed40d22717d9abada975dd3bee10a09b8bdff367466e5f5ef500dd9",
+  "web/style.css": "a4301eb72d2c20aeef655c172c433404edde4e8ce975e556436f4779e256fd02"
  },
  "page": {
-  "/": "d8cdc1549dc40da09ec0cb41e63a7d403bff7b133ecad999bebd6cffbcec37f1",
-  "/app.js": "e4361faff56752caef21f4fdfecf75d10c191b64f4d64ed9d02aba3ccb244f12",
-  "/style.css": "047cccd92500c937c9ecc5c33e8389ef7a538afa175b7b11d09450afa3ab019e"
+  "/": "018feadbaed40d22717d9abada975dd3bee10a09b8bdff367466e5f5ef500dd9",
+  "/app.js": "ff0b1821d354a9e2ea52a4fdfa17898c09d77d6178b2e1e2d523c4f578761fe3",
+  "/style.css": "a4301eb72d2c20aeef655c172c433404edde4e8ce975e556436f4779e256fd02"
  },
- "sig": "FsBu4-wyBD1S4KQ-UGIVBGyZEVgr05M3rfUS9rCmEmIbQ9Tyi_BnM503HKmZQ46rXL8IWq-pkqvMcxGXwYHvBQ"
+ "sig": "PgBaL57SCK9fsMBRiHQkFrIhsIfIuPWgThnlN_Njmkhqz3fKBQwKY7VImYo-BtuMp37VEzm3UDqROWasrM63BA"
 }

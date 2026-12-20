@@ -17,6 +17,7 @@ const HELP = `Blurit node
 
   node blurit.js                       run a node on this computer
   node blurit.js --url https://HOST    run a public node behind an HTTPS proxy
+  node blurit.js --web https://HOST    also open the board to normal browsers
   node blurit.js status                show what the running node is doing
   node blurit.js flagged               list reported posts on the running node
   node blurit.js hide KEY              hide a post on the running node
@@ -30,6 +31,7 @@ Options
   --no-default-seeds    start a separate network instead of joining the main one
   --open            open the page in your browser
   --port N          local port (default: 8800)
+  --web ADDRESS     extra website address. Its HTTPS proxy uses the next port (8801)
   --bind ADDRESS    listening address (default: 127.0.0.1)
   --data DIR        keys and settings (default: data)
   --family NAME     same name on every node you own, so routes avoid pairing them
@@ -48,7 +50,7 @@ async function main() {
   const { values: o, positionals } = parseArgs({
     args: argv, allowPositionals: true, allowNegative: true,
     options: {
-      url: { type: 'string' }, network: { type: 'string', default: 'blurit' },
+      url: { type: 'string' }, web: { type: 'string' }, network: { type: 'string', default: 'blurit' },
       seed: { type: 'string', multiple: true, default: [] }, port: { type: 'string', default: '8800' },
       bind: { type: 'string', default: '127.0.0.1' },
       data: { type: 'string', default: 'data' }, family: { type: 'string' },
@@ -65,6 +67,11 @@ async function main() {
   const dir = resolve(o.data);
   const port = Number(o.port);
   if (!Number.isInteger(port) || port < 1 || port > 65534) throw Error('Invalid port');
+
+  // A website and an onion address get separate doors, because only the HTTPS
+  // proxy may be believed about who a visitor is.
+  if (o.url && o.web) throw Error('Use --url or --web, not both');
+  const second = port + 1;
 
   if (command === 'fingerprint') return console.log(fingerprints(await loadPage()));
   if (command === 'page') {
@@ -92,7 +99,7 @@ async function main() {
     if (bin) {
       console.log('Connecting to Tor…');
       tor = await startTor({
-        bin, dir: join(dir, 'tor'), target: command === 'run' && o.onion ? port : null,
+        bin, dir: join(dir, 'tor'), target: command === 'run' && o.onion ? (o.url ? second : port) : null,
         onExit: () => {
           if (closing) return;
           console.error('Tor stopped. Stopping this node.');
@@ -158,13 +165,16 @@ async function main() {
   const node = createNode({
     known, remember,
     net: o.network, secret, store, request, url, family: o.family, seeds,
-    onion: tor?.onion ?? null, assets, trustProxy: Boolean(o.url), local: o.local,
+    onion: tor?.onion ?? null, assets, web: o.web ?? null, local: o.local,
     config: { anchors: o.anchor }, log: message => console.error(message)
   });
-  const server = await listen(node, port, o.bind).catch(error => {
+  const open = (handler, number, host) => listen(handler, number, host).catch(error => {
     tor?.stop();
-    throw error.code === 'EADDRINUSE' ? Error(`Port ${port} is in use. Is your node already running? Otherwise add --port 8801.`) : error;
+    throw error.code === 'EADDRINUSE' ? Error(`Port ${number} is in use. Is your node already running? Otherwise add --port ${port + 10}.`) : error;
   });
+  const servers = [await open(o.url ? node.proxied : node.handler, port, o.bind)];
+  if (o.web) servers.push(await open(node.proxied, second, o.bind));
+  if (o.url && tor?.onion) servers.push(await open(node.handler, second, '127.0.0.1'));
 
   // Moderation stays off the public listener and needs a token from this disk.
   const token = randomBytes(32).toString('hex');
@@ -198,15 +208,16 @@ async function main() {
     spawn(cmd, args, { stdio: 'ignore', detached: true }).on('error', () => {}).unref();
   }
   if (url) console.log(`Public    ${url}`);
+  if (o.web) console.log(`Website   ${o.web} (proxy it to port ${second})`);
   if (tor?.onion && tor.onion !== url) console.log(`Onion     ${tor.onion}`);
   if (!tor) console.log('Tor is off. Other nodes can see this computer\'s IP address.');
   const stop = () => {
     closing = true;
     node.stop();
     tor?.stop();
-    server.close();
+    for (const server of servers) server.close();
     control.close();
-    server.closeAllConnections();
+    for (const server of servers) server.closeAllConnections();
     store.close();
     process.exit(0);
   };

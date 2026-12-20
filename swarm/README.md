@@ -68,22 +68,33 @@ Posts stay in memory by default, so turning the computer off leaves none on it. 
 
 After a node restarts, a Tor Browser that visited it earlier may hang on its address for a few minutes. Choose **New Identity** in Tor Browser, or wait. New visitors are not affected, and other nodes find it again by themselves.
 
-## Run a public node
+## Open your node to normal browsers
 
-Put any HTTPS proxy in front. With Caddy:
+A node can have a website address as well as its onion address. Both show the same board. You need a domain, a public IP address and an HTTPS proxy. With Caddy, use this as the whole `Caddyfile`:
 
 ```
-node.example.org {
-	reverse_proxy 127.0.0.1:8800
-	log {
-		output discard
+{
+	admin off
+	log default {
+		include tls
 	}
+}
+node.example.org {
+	reverse_proxy 127.0.0.1:8801
 }
 ```
 
+Keep the `log` part. Without it, Caddy writes a visitor's IP address to its log whenever an error happens.
+
 ```sh
-node blurit.js --url https://node.example.org --seed ADDRESS --family my-name --keep
+node blurit.js --web https://node.example.org --family my-name --keep
 ```
+
+The proxy must use the next port, 8801, and not 8800. Only that door believes what the proxy says about a visitor, so nobody coming through Tor can invent addresses to get around the limits.
+
+Visitors with a normal browser show their IP address to your server. The page tells them and offers the onion address.
+
+**Without Tor,** use `--url https://node.example.org` instead and proxy to port 8800. Other nodes then reach yours through that address.
 
 Use the same `--family` on every node you own. It tells visitors not to treat your nodes as independent. Two nodes with one owner never hide anything from that owner, and the page counts them as one operator.
 

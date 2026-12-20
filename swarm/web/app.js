@@ -401,6 +401,19 @@ $('composer').onsubmit = async event => {
   sync();
 };
 
+// On a normal website the server sees the visitor's address. Say so before
+// anyone writes, and offer the same board through Tor.
+function invite() {
+  const onion = /^http:\/\/[a-z2-7]{56}\.onion$/.test(config.onion ?? '') ? config.onion : '';
+  $('plain').hidden = !onion || new URL(base || location.href).protocol !== 'https:';
+  $('copyTor').onclick = async () => {
+    try {
+      await navigator.clipboard.writeText(onion);
+      $('copyTor').textContent = '✓ copied. paste it in Tor Browser.';
+    } catch { $('copyTor').textContent = onion; }
+  };
+}
+
 function showReceipt(key = '', expand = true) {
   const saved = $('saved');
   saved.replaceChildren(new Option('Paste a receipt', ''));
@@ -473,6 +486,7 @@ async function boot() {
       drift = Date.now() - config.time;
       if (settings && config.net !== settings.net) throw Error('Wrong network');
       if (!Number.isFinite(drift) || !Number.isInteger(config.bits) || config.bits < 0 || config.bits > 14) throw Error('Invalid settings');
+      invite();
       await loadNodes();
       await pull();
       break;
