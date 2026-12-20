@@ -4,8 +4,8 @@
 #
 #   curl -fsSL https://raw.githubusercontent.com/varadTheDeveloper/blurit/swarm-v5/swarm/install.sh | sh
 #
-# Everything lives in ~/.blurit-node. To uninstall, stop the node and delete
-# that folder. On a server without a screen the node runs in the background as
+# Everything lives in ~/.blurit-node. To uninstall: ~/.blurit-node/blurit uninstall
+# On a server without a screen the node runs in the background as
 # a service of your own user: ~/.config/systemd/user/blurit.service
 set -eu
 
@@ -113,6 +113,7 @@ export LD_LIBRARY_PATH="$DIR/tor-$TOR/tor\${LD_LIBRARY_PATH:+:\$LD_LIBRARY_PATH}
 case "\${1:-}" in
   start|stop|restart) exec systemctl --user "\$1" blurit ;;
   log) exec journalctl --user -u blurit -n 50 --no-pager ;;
+  uninstall) exec sh "$DIR/app/uninstall.sh" "$DIR" ;;
   address) exec sed 's|^|http://|' "$DIR/data/tor/onion/hostname" ;;
 esac
 case "\${1:-}" in status|flagged|hide|website|audit|page|fingerprint) set -- "\$@" ;; *) set -- --tor --open "\$@" ;; esac
@@ -165,9 +166,12 @@ UNIT
   echo "Your node is running. Open this address in Tor Browser on any computer:"
   echo "  $("$DIR/blurit" address)"
   echo
-  echo "Check it:  $SHOWN/blurit status"
-  echo "Stop it:   $SHOWN/blurit stop"
-  echo "Start it:  $SHOWN/blurit start"
+  echo "Check it:       $SHOWN/blurit status"
+  echo "Stop it:        $SHOWN/blurit stop"
+  echo "Start it:       $SHOWN/blurit start"
+  echo "See reports:    $SHOWN/blurit flagged"
+  echo "Hide a post:    $SHOWN/blurit hide KEY"
+  echo "Delete Blurit:  $SHOWN/blurit uninstall"
   if [ -f "$DIR/data/website" ]; then echo; "$DIR/blurit" website || true
   else echo "Have a domain? Open your node to normal browsers: $SHOWN/blurit website DOMAIN"; fi
   [ "$stays" = yes ] || echo "To keep it running after you log out, run: sudo loginctl enable-linger $(id -un)"

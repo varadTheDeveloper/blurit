@@ -51,7 +51,7 @@ curl -fsSL https://raw.githubusercontent.com/varadTheDeveloper/blurit/swarm-v5/s
 
 **On a server without a screen,** such as an EC2 instance, use the same Linux command. The node then runs in the background, keeps running after you log out and starts again after a restart. The installer prints an onion address to open in Tor Browser on your own computer. No open ports or firewall changes are needed. Use `~/.blurit-node/blurit` with `status`, `stop`, `start`, `log` or `address`.
 
-**On a normal computer,** keep the window open while you want your node to run. On Windows, start it again with the desktop shortcut. On Linux or macOS, run `~/.blurit-node/blurit`. Run the install command again to update. To uninstall, close the node and delete `%LOCALAPPDATA%\BluritNode` or `~/.blurit-node`.
+**On a normal computer,** keep the window open while you want your node to run. On Windows, start it again with the desktop shortcut. On Linux or macOS, run `~/.blurit-node/blurit`. Run the install command again to update. To remove it, see the commands under [Moderate your node](#moderate-your-node).
 
 You can read the script before you run it. The macOS path has not been tested yet.
 
@@ -115,11 +115,14 @@ Use the same `--family` on every node you own. It tells visitors not to treat yo
 
 ## Moderate your node
 
-```sh
-node blurit.js status      # what your node is doing
-node blurit.js flagged     # posts people reported on your node
-node blurit.js hide KEY    # remove one from your node for good
-```
+| What you want | Linux or Mac | Windows, in PowerShell |
+|---|---|---|
+| See what your node is doing | `~/.blurit-node/blurit status` | `& "$env:LOCALAPPDATA\BluritNode\blurit.cmd" status` |
+| See posts people reported | `~/.blurit-node/blurit flagged` | `& "$env:LOCALAPPDATA\BluritNode\blurit.cmd" flagged` |
+| Hide a post on your node | `~/.blurit-node/blurit hide KEY` | `& "$env:LOCALAPPDATA\BluritNode\blurit.cmd" hide KEY` |
+| Delete Blurit from your computer | `~/.blurit-node/blurit uninstall` | `& "$env:LOCALAPPDATA\BluritNode\blurit.cmd" uninstall` |
+
+On Windows, use a new PowerShell window, not the black "Blurit node" one. From the source code, use `node blurit.js status`, `flagged` or `hide KEY`.
 
 A report takes a few minutes to arrive and does not say who sent it. It goes only to the node whose page the reader had open. Hidden posts stay hidden after a restart: your node keeps their keys, without the text, until they expire. A page that was already open shows a hidden post until it is reloaded.
 

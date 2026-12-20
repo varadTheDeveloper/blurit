@@ -83,7 +83,10 @@ function describe() {
   const count = operators(others);
   const hops = Math.min(count, 3);
   const plural = (n, word) => `${n} ${word}${n === 1 ? '' : 's'}`;
-  $('network-line').textContent = `${plural(others.length, 'node')} · ${plural(count, 'separate operator')}`;
+  // On your own computer only other people's nodes protect you, so say that the
+  // numbers leave yours out.
+  $('network-line').textContent = !own() ? `${plural(others.length, 'node')} · ${plural(count, 'separate operator')}`
+    : others.length ? `your node + ${plural(others.length, 'other')} · ${plural(count, 'other operator')}` : 'your node · no others found yet';
   $('route').textContent = (own() ? 'You are using your own node. ' : '') + (
     count === 0 ? 'No other nodes found yet. Posts stay on this computer.'
       : hops === 1 ? 'One operator runs every stop, so it could connect your IP address to a post. Using several of its servers only helps if a single one is hacked. Open this page in Tor Browser to hide your address.'

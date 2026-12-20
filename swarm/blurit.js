@@ -229,6 +229,8 @@ async function main() {
   process.once('SIGTERM', stop);
   await node.start();
   console.log(`Connected to ${node.nodes().length} node(s).`);
+  // Someone who just installed this does not know what the window is for.
+  if (o.open) console.log('\nYour node is running. Keep this window open, or minimize it.\nClosing it turns your node off.');
 }
 
 main().catch(error => { console.error(error.message); process.exit(1); });

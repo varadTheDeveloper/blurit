@@ -3,8 +3,8 @@
 #
 #   irm https://raw.githubusercontent.com/varadTheDeveloper/blurit/swarm-v5/swarm/install.ps1 | iex
 #
-# Everything lives in %LOCALAPPDATA%\BluritNode. To uninstall, close the node
-# and delete that folder and the desktop shortcut.
+# Everything lives in %LOCALAPPDATA%\BluritNode. To uninstall, close the
+# node and run: & "$env:LOCALAPPDATA\BluritNode\blurit.cmd" uninstall
 
 function Install-Blurit {
   $ErrorActionPreference = 'Stop'
@@ -102,10 +102,12 @@ console.log('Genuine Blurit ' + r.version);
     $start = @"
 @echo off
 rem Starts your node. Extra options are passed on, for example: blurit status
-title Blurit node
+rem This deletes the file itself, so (goto) first makes Windows stop reading it.
+if /i "%~1"=="uninstall" ((goto) 2>nul & "%SystemRoot%\System32\WindowsPowerShell\v1.0\powershell.exe" -NoProfile -ExecutionPolicy Bypass -File "%~dp0app\uninstall.ps1" "%~dp0.")
 set "TOR_BIN=%~dp0tor-$tor\tor\tor.exe"
 set "MODE=--tor --open"
-for %%c in (status flagged hide audit page fingerprint) do if /i "%~1"=="%%c" set "MODE="
+for %%c in (status flagged hide website audit page fingerprint) do if /i "%~1"=="%%c" set "MODE="
+if defined MODE title Blurit node
 "%~dp0node-$node\node.exe" "%~dp0app\blurit.js" --data "%~dp0data" %MODE% %*
 if errorlevel 1 pause
 "@
@@ -117,7 +119,20 @@ if errorlevel 1 pause
       $link.WorkingDirectory = $dir
       $link.Save()
     }
-    Write-Host "`nInstalled. Start it any time with the desktop shortcut or $dir\blurit.cmd"
+    # Leave the user name out, because people share screenshots.
+    $shown = $dir
+    if (-not $env:BLURIT_HOME) { $shown = '$env:LOCALAPPDATA\BluritNode' }
+    Write-Host @"
+
+Installed. A black window called "Blurit node" runs your node, and the board opens in your browser.
+Start it again any time with the desktop shortcut "Blurit node".
+
+More commands, for this window:
+  See reports:    & "$shown\blurit.cmd" flagged
+  Hide a post:    & "$shown\blurit.cmd" hide KEY
+  Check it:       & "$shown\blurit.cmd" status
+  Delete Blurit:  & "$shown\blurit.cmd" uninstall
+"@
   } finally {
     if (Test-Path $work) { Remove-Item -Recurse -Force $work -ErrorAction SilentlyContinue }
   }
