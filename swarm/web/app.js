@@ -10,7 +10,7 @@ const base = settings?.entry ?? '';
 const loopback = new URL(base || location.href).hostname === '127.0.0.1';
 const records = new Map();
 const receipts = new Map();
-const reported = new Set();
+const reported = new Map();   // key -> waiting, sent or failed
 const outgoing = new Map();
 const cards = new Map();
 let config;
@@ -110,6 +110,7 @@ const sender = createSender({
 });
 
 function mark(item, state) {
+  if (item.report) { reported.set(item.report, state); return render(); }
   const out = item.key && outgoing.get(item.key);
   if (out) { out.state = state; out.at = Date.now(); }
   progress();
@@ -280,13 +281,17 @@ function draw(item, root) {
   body.textContent = item.record.text;
   const row = document.createElement('div');
   row.className = 'item-meta';
-  const report = button(reported.has(item.key) ? 'reported' : 'report', () => {
-    reported.add(item.key);
-    sender.push({ v: 5, report: item.key });
-    $('status').textContent = 'thank you. the person running this node will see your report.';
-    render();
-  });
-  report.disabled = reported.has(item.key);
+  // The answer appears where the reader clicked. Once the report has left, the
+  // page is no longer needed.
+  const state = reported.get(item.key);
+  const report = state === 'waiting' || state === 'sent' ? part('span', 'reported', state === 'sent'
+    ? '✓ report sent to this server’s owner. thank you.' : 'sending your report… keep this page open.')
+    : button(state ? 'report was not sent. try again' : 'report', () => {
+      reported.set(item.key, 'waiting');
+      sender.push({ v: 5, report: item.key }, { report: item.key });
+      render();
+    });
+  if (state) report.setAttribute('role', 'status');
   row.append(age(item.at), ' · ');
   if (item.record.re && item === root) row.append('reply to a post that is gone · ');
   if (!item.record.re) row.append(button('reply', () => { answer(item.key); scrollTo(0, 0); }), ' · ');
@@ -439,7 +444,7 @@ $('refreshBanner').onclick = () => { offset = 0; refresh(); };
 $('toTop').onclick = () => scrollTo({ top: 0, behavior: 'smooth' });
 addEventListener('scroll', () => $('toTop').classList.toggle('visible', scrollY > 500));
 addEventListener('beforeunload', event => {
-  if ([...cards.values()].some(o => o.state === 'waiting' || o.state === 'locking')) event.preventDefault();
+  if ([...cards.values()].some(o => o.state === 'waiting' || o.state === 'locking') || [...reported.values()].includes('waiting')) event.preventDefault();
 });
 for (const b of document.querySelectorAll('[data-info]')) {
   b.setAttribute('aria-expanded', 'false');

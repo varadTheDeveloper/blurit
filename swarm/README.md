@@ -95,6 +95,8 @@ node blurit.js flagged     # posts people reported on your node
 node blurit.js hide KEY    # remove one from your node for good
 ```
 
+A report takes a few minutes to arrive and does not say who sent it. It goes only to the node whose page the reader had open. Hidden posts stay hidden after a restart: your node keeps their keys, without the text, until they expire. A page that was already open shows a hidden post until it is reloaded.
+
 Each operator decides for their own node. Nobody can remove a post from all of them, and you are responsible for what yours shows.
 
 ## Check your copy

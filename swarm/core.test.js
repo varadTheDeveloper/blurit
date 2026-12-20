@@ -252,6 +252,24 @@ test('the log hides arrival order, hidden posts and expired posts', async () => 
   store.close();
 });
 
+test('a hidden post stays hidden after a restart', async () => {
+  const [bad, good] = await Promise.all(['bad', 'good'].map(async text => verifyRecord((await post(text)).record, options)));
+  const before = openStore({ bits });
+  before.put(bad);
+  before.put(good);
+  before.hide(bad.key);
+  const hidden = before.hidden();
+  assert.ok(!JSON.stringify(hidden).includes('bad'));
+  before.close();
+  const after = openStore({ bits, hidden });
+  assert.equal(after.put(bad), false, 'a peer offers it again');
+  assert.ok(after.put(good));
+  after.release();
+  assert.deepEqual(after.log(0, now).items.map(i => i.key), [good.key]);
+  assert.equal(after.sweep(Math.max(bad.at, good.at) + TTL), 2, 'it is forgotten after it expired');
+  after.close();
+});
+
 test('a full store prefers more work and stays bounded', async () => {
   const store = openStore({ capacity: 10 });
   const base = verifyRecord((await post('x')).record, options);

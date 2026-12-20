@@ -4,7 +4,7 @@ import { DatabaseSync } from 'node:sqlite';
 import { randomBytes } from 'node:crypto';
 import { TTL, WORK } from './core.js';
 
-export function openStore({ file = ':memory:', capacity = 20_000, bits = WORK } = {}) {
+export function openStore({ file = ':memory:', capacity = 20_000, bits = WORK, hidden = [] } = {}) {
   const db = new DatabaseSync(file);
   // Overwrite deleted text, and never write old pages to a journal file.
   db.exec(`PRAGMA secure_delete=ON; PRAGMA journal_mode=MEMORY; PRAGMA temp_store=MEMORY;
@@ -32,6 +32,8 @@ export function openStore({ file = ':memory:', capacity = 20_000, bits = WORK } 
     flag: 'UPDATE records SET flagged=1 WHERE key=? AND gone=0 AND hidden=0',
     flagged: 'SELECT body FROM records WHERE flagged=1 AND gone=0 AND hidden=0 ORDER BY at LIMIT 200',
     hide: 'UPDATE records SET hidden=1,body=NULL,flagged=0 WHERE key=? AND hidden=0',
+    block: "INSERT OR IGNORE INTO records(key,at,digest,work,gone,hidden) VALUES (?,?,'',?,0,1)",
+    hidden: 'SELECT key,at,work FROM records WHERE hidden=1',
     expire: 'DELETE FROM records WHERE at<=?'
   }).map(([name, sql]) => [name, db.prepare(sql)]));
 
@@ -46,6 +48,9 @@ export function openStore({ file = ':memory:', capacity = 20_000, bits = WORK } 
     const used = q.count.get().n / capacity;
     return bits + (used < 0.5 ? 0 : Math.min(6, Math.floor((used - 0.5) * 10) + 1));
   }
+
+  // Hidden posts must stay hidden after a restart, when peers offer them again.
+  for (const { key, at, work } of hidden) q.block.run(key, at, work);
 
   return {
     epoch, floor, close: () => db.close(),
@@ -106,6 +111,7 @@ export function openStore({ file = ':memory:', capacity = 20_000, bits = WORK } 
     flagged: () => q.flagged.all().map(r => JSON.parse(r.body)),
     // Hiding is local. The key stays, so the post cannot return from a peer.
     hide: key => q.hide.run(key).changes > 0,
+    hidden: () => q.hidden.all().map(r => ({ ...r })),
     sweep: now => q.expire.run(now - TTL).changes
   };
 }

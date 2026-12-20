@@ -11,7 +11,7 @@ import { createRequest } from './net.js';
 import { openStore } from './store.js';
 import { findTor, startTor } from './tor.js';
 import { digest, fingerprints, loadPage, portable } from './page.js';
-import { decode, networkName, publicKey } from './core.js';
+import { TTL, decode, networkName, publicKey } from './core.js';
 
 const HELP = `Blurit node
 
@@ -41,8 +41,12 @@ Options
 `;
 
 async function main() {
+  // Some post keys start with a dash, which would look like an option.
+  const argv = process.argv.slice(2);
+  const at = argv.indexOf('hide') + 1;
+  if (at && /^-[\w-]{42}$/.test(argv[at] ?? '')) argv.push('--', ...argv.splice(at, 1));
   const { values: o, positionals } = parseArgs({
-    allowPositionals: true, allowNegative: true,
+    args: argv, allowPositionals: true, allowNegative: true,
     options: {
       url: { type: 'string' }, network: { type: 'string', default: 'blurit' },
       seed: { type: 'string', multiple: true, default: [] }, port: { type: 'string', default: '8800' },
@@ -74,7 +78,7 @@ async function main() {
     const { port: control, token } = JSON.parse(readFileSync(join(dir, 'control.json'), 'utf8'));
     const response = await fetch(`http://127.0.0.1:${control}/${command}${args[0] ? '/' + args[0] : ''}`,
       { method: command === 'hide' ? 'POST' : 'GET', headers: { Authorization: token } });
-    if (!response.ok) throw Error('The running node refused this request');
+    if (!response.ok) throw Error(command === 'hide' ? 'No such post here. Copy the whole key, or it may be hidden already.' : 'The running node refused this request');
     return console.log(await response.text());
   }
   if (!['run', 'audit'].includes(command)) throw Error('Unknown command. Use --help.');
@@ -121,7 +125,22 @@ async function main() {
   const hex = readFileSync(keyFile, 'utf8').trim();
   if (!/^[a-f0-9]{64}$/.test(hex)) throw Error('Invalid node.key');
   const secret = new Uint8Array(Buffer.from(hex, 'hex'));
-  const store = openStore({ file: o.keep ? join(dir, 'board.db') : ':memory:' });
+  const save = (file, data) => {
+    writeFileSync(file + '.tmp', JSON.stringify(data), { mode: 0o600 });
+    renameSync(file + '.tmp', file);
+  };
+  // Only the keys of hidden posts are kept, never their text, and only until
+  // those posts expire everywhere.
+  const hiddenFile = join(dir, 'hidden.json');
+  let hidden = [];
+  if (existsSync(hiddenFile)) {
+    try {
+      hidden = JSON.parse(readFileSync(hiddenFile, 'utf8')).filter(h => /^[\w-]{43}$/.test(h?.key) &&
+        Number.isSafeInteger(h.work) && Number.isSafeInteger(h.at) && h.at > Date.now() - TTL);
+    } catch { console.error('hidden.json is damaged. Posts hidden earlier may show again.'); }
+    save(hiddenFile, hidden);
+  }
+  const store = openStore({ file: o.keep ? join(dir, 'board.db') : ':memory:', hidden });
   const url = o.url ?? tor?.onion ?? null;
   // Addresses of other public nodes, so a restart never depends on one seed.
   const knownFile = join(dir, 'nodes.json');
@@ -130,10 +149,7 @@ async function main() {
     known = JSON.parse(readFileSync(knownFile, 'utf8'))
       .filter(n => typeof n?.url === 'string' && Number.isSafeInteger(n.since)).slice(0, 200);
   } catch { /* first start, or a damaged file that will be replaced */ }
-  const remember = list => {
-    writeFileSync(knownFile + '.tmp', JSON.stringify(list), { mode: 0o600 });
-    renameSync(knownFile + '.tmp', knownFile);
-  };
+  const remember = list => save(knownFile, list);
   // Starting addresses only. Any remembered node works after the first day.
   const seeds = o.seed.length || !o['default-seeds'] || o.network !== 'blurit' || o.local ? o.seed
     : JSON.parse(readFileSync(new URL('seeds.json', import.meta.url), 'utf8'));
@@ -162,8 +178,11 @@ async function main() {
     }));
     if (req.method === 'GET' && req.url === '/flagged') return send(200, JSON.stringify(
       store.flagged().map(({ key, at, text }) => ({ key, at: new Date(at).toISOString(), text })), null, 2));
-    if (req.method === 'POST' && /^\/hide\/[A-Za-z0-9_-]{43}$/.test(req.url))
-      return store.hide(req.url.slice(6)) ? send(200, 'Hidden on this node.') : send(404, '');
+    if (req.method === 'POST' && /^\/hide\/[A-Za-z0-9_-]{43}$/.test(req.url)) {
+      if (!store.hide(req.url.slice(6))) return send(404, '');
+      save(hiddenFile, store.hidden());
+      return send(200, 'Hidden on this node.');
+    }
     return send(404, '');
   });
   await new Promise(ready => control.listen(0, '127.0.0.1', ready));
