@@ -18,7 +18,7 @@ An experimental redesign of Blurit. It runs separately from the live board and d
 | Recorded traffic | At risk from future quantum computers | Post-quantum hybrid encryption |
 | Replies | No | Yes, in one-level conversations |
 | Nodes that drop posts | Not detected | Found with test packets and avoided |
-| Time to appear | Seconds | A few minutes. The delay is part of the protection |
+| Time to appear | Seconds | Usually 1 to 2 minutes. The delay is part of the protection |
 
 ## How a post travels
 
@@ -31,7 +31,43 @@ An experimental redesign of Blurit. It runs separately from the live board and d
 
 Half of each public node's own dummy packets travel in a circle back to it. If they stop returning, it works out which nodes lose them and stops offering those to visitors.
 
+A node that closes tells the others, and one that stops answering is left out after a few failed connections. If a post is still missing after 4 minutes, the page sends it again another way.
+
+An open page uses about 3 to 4 MB of data an hour, because the empty packets never stop.
+
 Reading works differently. Your page downloads the whole board, so the node cannot tell which posts interest you.
+
+## How nodes talk to each other
+
+```
+your page --HTTPS or Tor--> node 1 ==Tor==> node 2 ==Tor==> node 3 --> board
+                                                                         |
+                                        every other node copies it <==Tor==
+```
+
+Tor carries the traffic. On top of it nodes use a small protocol of our own, called v5: plain HTTP requests to onion addresses, with signed JSON and fixed-size packets.
+
+| Request | What it does |
+|---|---|
+| `GET /v5/node` | The node's signed description: identity key, address, current packet key, operator label. Valid for two hours |
+| `GET /v5/nodes` | Other nodes it knows and trusts to answer |
+| `POST /v5/nodes` | "I am here." The receiver calls that address back before believing it |
+| `POST /v5/cell` | One packet of 6,711 bytes. The answer never says what was inside |
+| `GET /v5/log` | New posts and withdrawals. Nodes ask up to eight others about every 5 seconds and check every signature |
+| `POST /v5/leave` | "I am closing", signed |
+
+What each layer is for:
+
+| | Tor | Blurit |
+|---|---|---|
+| Hides a node's or visitor's internet address | Yes | Only from the later stops |
+| Works at home without open ports or a domain | Yes | No |
+| Hides when you posted | No. It is built to be fast | Random waits and constant empty packets |
+| Keeps the board on many computers | No | Yes |
+
+Each node starts its own Tor process and uses a separate circuit for each destination, replaced every hour. The packets are encrypted for each stop by Blurit itself, so a problem in Tor would not reveal their text.
+
+**Exceptions:** a node started with `--url https://...` is reached at that address instead of an onion one, and `--no-tor` turns Tor off and shows your address to other nodes. The one-command installer uses neither.
 
 ## Run a node at home
 
@@ -112,6 +148,8 @@ The proxy must use the next port, 8801, and not 8800. Only that door believes wh
 **Without Tor,** use `--url https://node.example.org` instead and proxy to port 8800. Other nodes then reach yours through that address.
 
 Use the same `--family` on every node you own. It tells visitors not to treat your nodes as independent. Two nodes with one owner never hide anything from that owner, and the page counts them as one operator.
+
+**With your own systemd unit,** add `KillMode=mixed`. Otherwise systemd stops Tor together with the node, which then cannot tell the others that it is closing.
 
 ## Moderate your node
 

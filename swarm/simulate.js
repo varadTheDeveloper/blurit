@@ -4,8 +4,8 @@
 // every packet each visitor sent, and it uses the best possible guess (Bayes).
 // A model is evidence about timing only. It says nothing about software bugs,
 // writing style, Sybil operators or a compromised computer.
-const MEAN = 20;      // seconds between a visitor's packets
-const HOP = 30;       // mean seconds of delay at each hop
+const MEAN = 10;      // seconds between a visitor's packets
+const HOP = 15;       // mean seconds of delay at each hop
 const TRIALS = Number(process.argv[2] ?? 2000);
 
 let seed = 20261219;

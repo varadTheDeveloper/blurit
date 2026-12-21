@@ -11,7 +11,7 @@ Read this before trusting the board with anything sensitive. No outside expert h
 | The first node | Your IP address, unless you use Tor | Your text, or whether a packet held anything |
 | A middle node | The nodes before and after it | Your IP address and your text |
 | The last node | The text | Your IP address |
-| Someone who seizes a node | The public board, the node's identity key and its current packet keys | Visitor addresses, which are never stored. Packets recorded more than about 9 hours earlier |
+| Someone who seizes a node | The public board, the node's identity key and its current packet keys | Visitor addresses, which are never stored. Packets recorded more than about 6 hours earlier |
 
 This table needs at least three nodes run by different people. **If one operator runs every stop, that operator can connect an IP address to a post.** The page shows how many separate operators it can see. When there are too few, a route uses several servers of one operator. That limits what one hacked server or one hosting company learns. It does not limit that operator.
 
@@ -40,15 +40,16 @@ With 10 people online a blind guess is already right 10% of the time. The delays
 6. **Position in the route.** A packet shows how many layers remain, so the first node knows it is first.
 7. **Background tabs.** Browsers slow down hidden tabs, which changes the packet rhythm. It reveals that the tab is hidden, not that you posted.
 8. **Dropped posts.** A hostile stop can throw a packet away without a trace. Nodes send test packets in circles and stop offering stops that lose them, and the page tries up to four routes. With 30% of 60 nodes hostile, nodes that had finished testing published 40 of 40 posts on the first try. Untested nodes published 22 of 40, and 37 after four tries. Testing takes hours in a large network. A last stop that drops only certain texts is not detected by these tests, because it sees the text. If the first node is hostile, every try fails, so open a different node.
-9. **First contact.** A new node trusts its first seed to introduce it to others. If that seed is hostile it can hide the real network. Use two or more seeds from different people.
-10. **Home nodes over Tor.** A node you contact can tell that requests within the same hour came from one visitor, because they share a Tor circuit. It cannot tell who or where you are. Other nodes cannot link you to it.
-11. **Your device.** Malware, a shared screen or a browser extension can read text before it is encrypted.
+9. **Overloaded nodes.** Nodes leave out others that stop answering, so that posts do not get lost. An attacker who can knock honest nodes offline therefore pushes visitors towards the remaining ones. Refusing because of too much traffic does not count as being offline.
+10. **First contact.** A new node trusts its first seed to introduce it to others. If that seed is hostile it can hide the real network. Use two or more seeds from different people.
+11. **Home nodes over Tor.** A node you contact can tell that requests within the same hour came from one visitor, because they share a Tor circuit. It cannot tell who or where you are. Other nodes cannot link you to it.
+12. **Your device.** Malware, a shared screen or a browser extension can read text before it is encrypted.
 
 ## Cryptography
 
 - **Posts** use Ed25519 with a new key for each post.
 - **Packets** use the X-Wing construction (X25519 and ML-KEM-768 together), HKDF-SHA-256 and ChaCha20-Poly1305. An attacker who records traffic now must break both X25519 and ML-KEM-768 to open it later.
-- **Packet keys** live only in memory, are replaced about every 4 hours and are then destroyed.
+- **Packet keys** live only in memory, are replaced about every 2 hours and are then destroyed.
 - The libraries are the [noble](https://paulmillr.com/noble/) packages, pinned to exact versions. X-Wing is still an [IETF draft](https://datatracker.ietf.org/doc/draft-connolly-cfrg-xwing-kem/).
 
 United States national security systems have their own rules, including FIPS-validated modules and different parameter sizes. This code does not meet them.

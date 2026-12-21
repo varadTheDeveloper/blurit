@@ -40,16 +40,16 @@ Read [THREATS.md](THREATS.md) for who should learn what. Suggested reading order
 
 ## Questions we cannot answer ourselves
 
-- Are a 30 second mean delay at each stop and a 20 second mean sending gap good choices for a small network?
+- Are a 15 second mean delay at each stop and a 10 second mean sending gap good choices for a small network? The simulation gives the same result as with 30 and 20 seconds, because only the ratio matters there. Real visitors come and go, which it does not model.
 - Can a hostile first node learn more by giving each visitor a different node list or older descriptors?
-- How much does polling the log every 20 seconds reveal?
+- How much does polling the log every 10 seconds reveal?
 - Does one Tor circuit per destination per hour harm home nodes more than we describe?
 - How cheaply can one person place enough nodes to matter, and what would slow that without a central authority?
 - Is Argon2id with 8 MiB and 6 bits a sensible cost for phones?
 
 ## Out of scope
 
-The older `relay/`, `worker/` and `functions/` folders, denial of service by raw bandwidth, and compromised user devices.
+The older versions in the Git history, denial of service by raw bandwidth, and compromised user devices.
 
 ## Reports
 

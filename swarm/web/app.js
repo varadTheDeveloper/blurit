@@ -25,6 +25,7 @@ let synced = 0;
 let drift = 0;
 let warned = '';
 let replying = '';
+let notice = '';              // news for an author who is reading further down
 
 async function get(path) {
   const response = await fetch(base + path, {
@@ -92,14 +93,19 @@ function describe() {
       : hops === 1 ? 'One operator runs every stop, so it could connect your IP address to a post. Using several of its servers only helps if a single one is hacked. Open this page in Tor Browser to hide your address.'
         : hops === 2 ? 'Two operators share each route. One sees your address and the other sees your text. They could connect them by working together.'
           : 'Each post crosses at least three operators. Connecting you to a post would take cooperation between the first and the last, plus a guess based on timing.'
-  ) + ' Operators are counted by domain and by what they declare, so one person with many domains can look like several.';
+  ) + (overTor(others) ? ' The nodes talk to each other through Tor.' : '') + ' Operators are counted by domain and by what they declare, so one person with many domains can look like several.';
 }
 
+const overTor = list => list.length > 0 && list.every(n => new URL(n.url).hostname.endsWith('.onion'));
 const sender = createSender({
-  route: item => chooseRoute(nodes, {
-    entry, length: own() ? MAX_HOPS : 3, anchors: settings?.anchors ?? config.anchors ?? [],
-    last: item?.payload?.report ? entry : undefined
-  }),
+  route: item => {
+    const route = chooseRoute(nodes, {
+      entry, length: own() ? MAX_HOPS : 3, anchors: settings?.anchors ?? config.anchors ?? [],
+      last: item?.payload?.report ? entry : undefined
+    });
+    if (item) item.way = way(route);
+    return route;
+  },
   send: async cell => {
     const response = await fetch(base + '/v5/cell', {
       method: 'POST', body: cell, credentials: 'omit', cache: 'no-store', referrerPolicy: 'no-referrer',
@@ -112,10 +118,17 @@ const sender = createSender({
   onError: item => mark(item, 'failed')
 });
 
+// The way this very post takes, for its author. Your own node is not a stop
+// that belongs to someone else, so it is not counted.
+function way(route) {
+  const stops = route.length - (own() ? 1 : 0);
+  return stops ? `through ${stops} node${stops === 1 ? '' : 's'}${overTor(route.slice(1)) ? ', from node to node over Tor' : ''}` : 'now';
+}
+
 function mark(item, state) {
   if (item.report) { reported.set(item.report, state); return render(); }
   const out = item.key && outgoing.get(item.key);
-  if (out) { out.state = state; out.at = Date.now(); }
+  if (out) { out.state = state; out.at = Date.now(); out.way = item.way; }
   progress();
 }
 
@@ -143,11 +156,14 @@ function settle(item) {
   }
   progress();
   refresh();
+  // Someone reading further down cannot see the card, so tell them there.
+  const seen = out.box.getBoundingClientRect();
+  if (!out.gone && (seen.bottom < 0 || seen.top > innerHeight)) banner(notice = `✓ your ${out.noun} is live`);
 }
 
-// A dishonest stop can drop a packet. Try other routes before asking the author.
+// A dishonest or closed stop can drop a packet. Try other routes before asking the author.
 // Each route starts at the same node, so retrying shows no one new your address.
-const overdue = out => out.state === 'failed' || (out.state === 'sent' && Date.now() - out.at > 8 * 60_000);
+const overdue = out => out.state === 'failed' || (out.state === 'sent' && Date.now() - out.at > 4 * 60_000);
 function resend() {
   for (const [key, out] of outgoing)
     if (overdue(out) && out.tries < 4) dispatch(out.payload, key, out.label, out.tries + 1);
@@ -161,15 +177,16 @@ function wording(out) {
     ? 'it may still get deleted. you can safely try again.' : 'it may still appear. trying again never posts it twice.'];
   if (out.state === 'done') return out.gone
     ? ['✓ deleted. you can close this page.', 'the other copies of the board follow within moments.']
-    : ['✓ your post is live.', 'everyone can read it now.'];
-  if (out.state === 'locking') return ['locking your post…', 'your computer is solving a small puzzle. that keeps spam away.'];
-  if (out.state === 'waiting') return ['waiting to leave…',
+    : [`✓ everyone can see your ${out.noun} now.`, out.re ? 'it is in its conversation below.' : 'it is in the list below.'];
+  if (out.state === 'locking') return [ONLY, 'locking it. your computer is solving a small puzzle that keeps spam away.'];
+  if (out.state === 'waiting') return [out.gone ? 'waiting to leave…' : ONLY,
     out.gone ? 'it leaves at a random moment, to help hide you. keep this page open.'
-      : 'it leaves at a random moment, so nobody can tell that you posted. keep this page open.'];
-  return [out.gone ? 'deleting it everywhere…' : 'travelling to the board…', out.tries > 1
+      : 'it leaves at a random moment, to help hide that you posted. keep this page open.'];
+  return [out.gone ? 'deleting it everywhere…' : ONLY, out.tries > 1
     ? 'this is slower than usual, so we sent it again another way. keep this page open.'
-    : 'usually 1 to 5 minutes. the wait helps hide you. it is working, we will tell you here.'];
+    : `it is travelling ${out.way}. usually 1 to 2 minutes. you can keep reading. we will tell you here.`];
 }
+const ONLY = '⏳ only you can see this yet.';
 const clock = ms => { const n = Math.max(0, Math.floor(ms / 1000)); return n < 60 ? `${n}s` : `${Math.floor(n / 60)}m ${n % 60}s`; };
 const part = (tag, name, text = '') => { const e = document.createElement(tag); e.className = name; e.textContent = text; return e; };
 
@@ -202,7 +219,10 @@ function card(out) {
   line.append(out.main, out.time);
   out.note = part('div', 'send-note');
   out.more = part('div', 'send-more');
-  out.box.append(part('div', 'send-text', (out.gone ? 'deleting ' : '') + out.label), track, line, out.note, out.more);
+  const text = part('div', out.gone ? 'send-text' : 'send-text item-text', out.gone ? 'deleting ' + out.label : out.text);
+  text.dir = 'auto';
+  if (out.gone) out.box.append(text, track, line, out.note, out.more);
+  else out.box.append(line, text, track, out.note, out.more);
   // Progress appears where the author clicked, not somewhere they cannot see.
   $(out.gone ? 'deleting' : 'sending').prepend(out.box);
 }
@@ -246,7 +266,10 @@ function visible() {
     thread.last = Math.max(thread.last, item.at);
   }
   for (const t of threads.values()) t.replies.sort((a, b) => a.at - b.at || (a.key < b.key ? -1 : 1));
-  return [...threads.values()].sort((a, b) => b.last - a.last || (a.item.key < b.item.key ? -1 : 1));
+  // Times are rounded to ten minutes, so many threads share one. Put your own
+  // first among those. Only this page knows which they are.
+  for (const t of threads.values()) t.own = [t.item, ...t.replies].some(i => receipts.has(i.key)) ? 1 : 0;
+  return [...threads.values()].sort((a, b) => b.last - a.last || b.own - a.own || (a.item.key < b.item.key ? -1 : 1));
 }
 const keysOf = threads => new Set(threads.flatMap(t => [t.item.key, ...t.replies.map(r => r.key)]));
 
@@ -342,7 +365,7 @@ function refresh() {
   shown = visible();
   if (offset >= shown.length) offset = 0;
   if (replying && !keysOf(shown).has(replying)) answer('');
-  $('refreshBanner').classList.remove('visible');
+  if (!notice) $('refreshBanner').classList.remove('visible');
   render();
 }
 
@@ -354,9 +377,13 @@ function update() {
   // Removals and expiry apply at once. New posts wait, so text does not jump.
   if (!shown.length || [...old].some(key => !now.has(key))) return refresh();
   if (added) {
-    $('refreshBanner').textContent = `▲ ${added} new — click to show`;
-    $('refreshBanner').classList.add('visible');
+    banner(notice || `▲ ${added} new — click to show`);
   }
+}
+
+function banner(text) {
+  $('refreshBanner').textContent = text;
+  $('refreshBanner').classList.add('visible');
 }
 
 function sync() {
@@ -384,7 +411,7 @@ $('composer').onsubmit = async event => {
     status.textContent = '';
     const label = `“${text.slice(0, 40)}${text.length > 40 ? '…' : ''}”`;
     const re = replying;
-    draft = { key: Symbol('draft'), gone: false, label, tries: 1, state: 'locking', began: Date.now(), at: Date.now() };
+    draft = { key: Symbol('draft'), gone: false, label, text, re, noun: re ? 'reply' : 'post', tries: 1, state: 'locking', began: Date.now(), at: Date.now() };
     cards.set(draft.key, draft);
     progress();
     const { record, receipt } = await createPost({ net: config.net, text, re, bits: config.bits });
@@ -456,7 +483,7 @@ input.onkeydown = event => {
 };
 $('prev').onclick = () => { offset = Math.max(0, offset - PAGE); render(); scrollTo(0, 0); };
 $('next').onclick = () => { offset += PAGE; render(); scrollTo(0, 0); };
-$('refreshBanner').onclick = () => { offset = 0; refresh(); };
+$('refreshBanner').onclick = () => { notice = ''; offset = 0; refresh(); scrollTo(0, 0); };
 $('toTop').onclick = () => scrollTo({ top: 0, behavior: 'smooth' });
 addEventListener('scroll', () => $('toTop').classList.toggle('visible', scrollY > 500));
 addEventListener('beforeunload', event => {
@@ -503,7 +530,7 @@ async function boot() {
   refresh();
   sync();
   sender.start();
-  void loop(async () => { await pull(); update(); resend(); progress(); }, 20_000);
-  void loop(loadNodes, 5 * 60_000);
+  void loop(async () => { await pull(); update(); resend(); progress(); }, 10_000);
+  void loop(loadNodes, 2 * 60_000);
 }
 void boot();

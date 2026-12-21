@@ -3,7 +3,7 @@
 import http from 'node:http';
 import { createHash, createHmac, randomBytes } from 'node:crypto';
 import { isIPv6 } from 'node:net';
-import { WORK, check, encode, publicKey, sign, verified, verifyRecord } from './core.js';
+import { WORK, check, encode, exact, publicKey, sign, verified, verifyRecord } from './core.js';
 import { CELL, MAX_HOPS, cellTag, mixKeys, open } from './cell.js';
 import {
   LIFETIME, addressType, chooseRoute, createDescriptor, createSender, pickOne,
@@ -16,10 +16,10 @@ const MAX_HELD = 8192;
 const PER_SITE = 3;
 
 export const TIMES = {
-  cover: 30_000,        // mean gap between this node's own cells
-  hop: 30_000,          // mean wait at each hop
-  release: 8000,        // how often new records become visible
-  sync: 10_000, refresh: 15 * 60_000, discover: 5 * 60_000, rotate: 4 * 3600_000, sweep: 60_000,
+  cover: 15_000,        // mean gap between this node's own cells
+  hop: 15_000,          // mean wait at each hop
+  release: 4000,        // how often new records become visible
+  sync: 5000, refresh: 15 * 60_000, discover: 5 * 60_000, rotate: 2 * 3600_000, sweep: 60_000,
   retry: 5000,          // first wait before offering a refused packet again
   slack: 180_000        // extra time before a test packet counts as lost
 };
@@ -68,7 +68,8 @@ export function createNode({
   const since = new Map();         // id -> when this node first confirmed it
   const cursors = new Map();       // id -> { epoch, after }
   const failures = new Map();
-  const seen = new Map();          // replay tags, kept as long as the keys
+  const away = new Map();          // id -> failed connections in a row
+  const left = new Map();          // id -> when it said goodbye
   const timers = new Set();
   const loops = new Map();         // test packets still under way
   const scores = new Map();        // id -> { ok, bad }
@@ -81,21 +82,22 @@ export function createNode({
   let stopped = true;
   const stats = { cells: 0, forwarded: 0, delivered: 0, cover: 0, rejected: 0, refused: 0, returned: 0, lost: 0 };
 
-  const visitor = buckets(limits.cellRate ?? 0.5, limits.cellBurst ?? 20);
-  const shared = buckets(limits.onionRate ?? 20, limits.onionBurst ?? 200);
+  const visitor = buckets(limits.cellRate ?? 1, limits.cellBurst ?? 40);
+  const shared = buckets(limits.onionRate ?? 40, limits.onionBurst ?? 400);
   // Other nodes pass on many people's packets, so they need far more room than
   // one visitor. The total keeps a flood within about one processor core.
   const hops = buckets(limits.hopRate ?? 100, limits.hopBurst ?? 2000);
   const total = buckets(200, 2000);
   const reads = buckets(limits.readRate ?? 2, limits.readBurst ?? 120);
   const announcements = buckets(0.5, 30);
+  const goodbyes = buckets(2, 100);   // apart, so that busy times cannot silence them
   const intake = buckets(limits.intakeRate ?? 2, limits.intakeBurst ?? 5000);
 
   function rotate() {
     const now = clock();
     // Old keys live just long enough for cells already under way. After that
     // recorded traffic cannot be opened, not even with this machine in hand.
-    keys = [{ ...mixKeys(), retired: Infinity }, ...keys
+    keys = [{ ...mixKeys(), retired: Infinity, seen: new Set() }, ...keys
       .map(k => k.retired === Infinity ? { ...k, retired: now + LIFETIME + 45 * 60_000 } : k)
       .filter(k => k.retired > now)];
     describe();
@@ -127,8 +129,9 @@ export function createNode({
   };
   // Prefer nodes that have passed tests, so a bad operator gains nothing by
   // coming back under a new name. Fall back while too few are proven.
+  // A node that stopped answering is left out at once, not only after hours.
   const usable = () => {
-    const good = live().filter(d => reliable(d.id));
+    const good = live().filter(d => reliable(d.id) && (away.get(d.id) ?? 0) < 3);
     const proven = good.filter(d => { const s = scores.get(d.id); return s && s.ok + s.bad >= 4; });
     const distinct = [];
     for (const d of proven) if (distinct.length < 5 && !distinct.some(o => related(o, d))) distinct.push(d);
@@ -168,7 +171,7 @@ export function createNode({
   }
 
   function learn(d) {
-    if (d.id === id) return false;
+    if (d.id === id || d.issued <= left.get(d.id)) return false;
     const old = nodes.get(d.id);
     if (old) {
       if (d.issued <= old.issued) return false;
@@ -190,14 +193,58 @@ export function createNode({
     const d = verify(await json(base, '/v5/node', { limit: 4096 }));
     check(d.url === base && (!expected || d.id === expected), 'Address does not match');
     learn(d);
-    failures.delete(d.id);
+    answered(d.id);
     return d;
+  }
+
+  function answered(peer) {
+    failures.delete(peer);
+    away.delete(peer);
+  }
+
+  // Refusing because it is busy is an answer too. Otherwise a flood could make
+  // a node look closed.
+  function silent(peer, error) {
+    if (!error?.message?.startsWith('Unexpected response')) away.set(peer, (away.get(peer) ?? 0) + 1);
+  }
+
+  function forget(peer) {
+    for (const map of [nodes, cursors, failures, away]) map.delete(peer);
+  }
+
+  // A node that closes tells the others, so nobody sends a post through it.
+  // Whoever misses this notices after a few failed connections.
+  async function leave(ms = 3000) {
+    sender.stop();
+    if (!self) return;
+    const at = Math.max(clock(), self.issued);
+    const note = Buffer.from(JSON.stringify({ v: 5, id, at, sig: sign(secret, 'blurit/5/leave', net, id, at) }));
+    const first = new Map([...active, ...live()].map(d => [d.id, d]));
+    let late;
+    await Promise.race([
+      Promise.allSettled([...first.values()].slice(0, 64).map(d => request(d.url, '/v5/leave', {
+        body: note, timeout: ms, headers: { 'Content-Type': 'application/json' } }))),
+      new Promise(resolve => { late = setTimeout(resolve, ms); })
+    ]);
+    clearTimeout(late);
+  }
+  function goodbye(note, now) {
+    exact(note, ['v', 'id', 'at', 'sig']);
+    check(note.v === 5 && Number.isSafeInteger(note.at) && Math.abs(now - note.at) < 600_000, 'Invalid goodbye');
+    const d = nodes.get(note.id);
+    // Replaying an old goodbye does nothing: a node that came back has a newer
+    // descriptor.
+    if (!d || note.at < d.issued) return;
+    check(verified(note.id, note.sig, 'blurit/5/leave', net, note.id, note.at), 'Invalid signature');
+    left.set(note.id, note.at);
+    forget(note.id);
+    choosePeers();
   }
 
   function fail(peer) {
     const n = (failures.get(peer) ?? 0) + 1;
     failures.set(peer, n);
-    if (n >= 8) { for (const map of [nodes, since, cursors, failures]) map.delete(peer); }
+    if (n >= 8) { forget(peer); since.delete(peer); }
   }
 
   function accept(record) {
@@ -308,7 +355,7 @@ export function createNode({
 
   async function sync() {
     if (!active.length) choosePeers();
-    await Promise.allSettled(active.map(p => pull(p).catch(() => fail(p.id))));
+    await Promise.allSettled(active.map(p => pull(p).then(() => answered(p.id), error => { silent(p.id, error); fail(p.id); })));
   }
 
   const timer = (fn, ms) => {
@@ -319,10 +366,17 @@ export function createNode({
 
   function receive(cell) {
     const tag = cellTag(cell);
-    if (seen.has(tag)) return;
-    if (seen.size >= 500_000) return;
-    seen.set(tag, clock() + 10 * 3600_000);
-    const layer = open(cell, keys);
+    if (keys.some(k => k.seen.has(tag))) return;
+    if (keys.reduce((n, k) => n + k.seen.size, 0) >= (limits.seen ?? 1_000_000)) return;
+    // Each key remembers the packets it opened. When the key is destroyed they
+    // can never be opened again, so the list goes with it.
+    let layer;
+    for (const key of keys) {
+      try { layer = open(cell, [key]); } catch { continue; }
+      key.seen.add(tag);
+      break;
+    }
+    check(layer, 'Cannot open cell');
     stats.cells++;
     if (layer.type === 'drop') { stats.cover++; return; }
     // A flood of slow cells must not lock others out. When the pool is full, a
@@ -372,7 +426,9 @@ export function createNode({
       await request(node.url, '/v5/cell', { body: Buffer.from(cell), limit: 1024,
         headers: { 'Content-Type': 'application/octet-stream', ...(self ? { 'Blurit-Node': `${id}.${at}.${proof}` } : {}) } });
       stats.forwarded++;
-    } catch {
+      away.delete(next);
+    } catch (error) {
+      silent(next, error);
       // Busy or briefly offline. Waiting longer each time lets it recover. A
       // packet that did arrive is recognised there and not handled twice.
       if (tries < 3 && !stopped) timer(() => void pass(next, cell, tries + 1), T.retry * 3 ** tries * (0.5 + random()));
@@ -500,6 +556,11 @@ export function createNode({
       }
       return reply(202, { ok: true });
     }
+    if (pathname === '/v5/leave') {
+      if (!goodbyes(who ?? 'tor', now)) return reply(429, { error: 'Slow down' });
+      goodbye(JSON.parse((await body(req, 1024)).toString('utf8')), now);
+      return reply(204, '');
+    }
     return reply(404, { error: 'Not found' });
   }
 
@@ -532,6 +593,7 @@ export function createNode({
     score,
     peers: () => active,
     keyCount: () => keys.length,
+    leave,
     submit: (payload, extra) => sender.push(payload, extra),
     async start() {
       stopped = false;
@@ -548,7 +610,8 @@ export function createNode({
         judge();
         const now = clock();
         store.sweep(now);
-        for (const [tag, until] of seen) if (until <= now) seen.delete(tag);
+        for (const [peer, at] of left) if (at < now - LIFETIME - 600_000) left.delete(peer);
+        if (since.size > 5 * MAX_NODES) for (const peer of since.keys()) if (!nodes.has(peer)) since.delete(peer);
         keys = keys.filter(k => k.retired > now);
       }, T.sweep);
       sender.start();

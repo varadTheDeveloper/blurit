@@ -162,6 +162,7 @@ Description=Blurit node
 ExecStart="$DIR/blurit" --no-open ${BLURIT_ARGS:-}
 Restart=always
 RestartSec=30
+KillMode=mixed
 
 [Install]
 WantedBy=default.target

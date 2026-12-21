@@ -114,7 +114,7 @@ export const withDelays = (route, mean, rnd = random) => route.map(n => ({
 
 // Sends cells on a random clock that never reacts to the user. A real message
 // takes the place of the next dummy, so posting does not change the traffic.
-export function createSender({ route, send, mean = 20_000, hopMean = 30_000, rnd = random, cover = () => null,
+export function createSender({ route, send, mean = 10_000, hopMean = 15_000, rnd = random, cover = () => null,
   onSent = () => {}, onError = () => {} }) {
   const queue = [];
   let timer;

@@ -28,6 +28,8 @@
         <button type="submit" id="publish" class="post-btn" disabled>post</button>
       </span>
     </div>
+    <div class="plain">⏳ appears in 1 to 2 minutes. the wait helps hide you. <button type="button" data-info="why">why?</button></div>
+    <div id="why" class="info" hidden>Chat apps deliver at once. Someone watching the internet can then compare times: you sent something now, and a post appeared now. Blurit hides your post among empty packets, sends it at a random moment and holds it for a random time at each stop, so the times do not match. The more people are online, the better this works.</div>
     <div id="plain" class="plain" hidden>normal browser: this server can see your internet address. to hide it, open this board in Tor Browser. <button type="button" id="copyTor">copy Tor address</button></div>
     <div id="replying" class="mine" hidden><span></span> <button type="button" id="unreply">cancel</button></div>
     <div id="sending"></div>
@@ -43,9 +45,16 @@
     click <b>report</b> if something is illegal, threatening, or should not be here. this node's operator can review it.<br>
     experimental and not independently audited. avoid sensitive details.<br>
     posts expire automatically within 48 hours. anyone can save a copy.<br>
-    <button data-info="about">about</button> · <button data-info="faq">faq</button> · <button data-info="rules">rules</button> · <button data-info="privacy">privacy</button>
+    <button data-info="how">how it works</button> · <button data-info="about">about</button> · <button data-info="faq">faq</button> · <button data-info="rules">rules</button> · <button data-info="privacy">privacy</button>
+    <div id="how" class="info" hidden>
+      <p class="path">you → node 1 → node 2 → node 3 → board</p>
+      <p>A <b>node</b> is a computer that helps run Blurit. Your page locks your post in several layers, one for each node on the way. Each node opens one layer, waits a random time and passes the rest on. The last one puts the post on the board, and the others copy it.</p>
+      <p>From node to node it travels through <b>Tor</b>, a free network that hides where a computer is. Tor is the road, and Blurit is the locked letter on it.</p>
+      <p>The first step is from you to node 1. In a normal browser that node sees your internet address, but not your text. In Tor Browser it does not see your address either.</p>
+      <p>This protects you best when different people run the nodes. The network line below shows how many do.</p>
+    </div>
     <div id="about" class="info" hidden>Blurit is an open-source public text board. Every node keeps a full copy, so no single server owns your post. Anyone can run a node, even from a home computer.</div>
-    <div id="faq" class="info" hidden>Use Ctrl + Enter or ⌘ + Enter to post. A post takes a few minutes to appear because it waits a random time at each stop. That delay helps hide who sent it. Keep this page open until your post starts travelling. Save the receipt if you may want to delete the post later. Replies move a conversation up the page.</div>
+    <div id="faq" class="info" hidden>Use Ctrl + Enter or ⌘ + Enter to post. A post usually takes 1 to 2 minutes to appear because it waits a random time at each stop. That delay helps hide who sent it. Until then only you can see it, on this page. You can keep reading. Closing the page before your post starts travelling throws it away. Save the receipt if you may want to delete the post later. Replies move a conversation up the page.</div>
     <div id="rules" class="info" hidden>Keep it text only. No links, spam, threats, harassment, exploitation, illegal content or private details.</div>
     <div id="privacy" class="info" hidden>While this page is open it sends equal-sized encrypted packets at random times. Most are empty. A post replaces one of them, so the traffic looks the same. On a route with several operators, the first node sees your IP address but not your text, and the last sees your text but not your IP address. If one operator runs every stop, it could connect the two, so check the network line below. Your writing style and personal details can still identify you. Replying several times in one conversation can show that the posts share an author. The node you open supplies this page, so a dishonest one could change it. For stronger protection use Tor Browser or run your own node.</div>
     <div id="network-line">connecting…</div>

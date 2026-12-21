@@ -3,7 +3,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import http from 'node:http';
 import netModule from 'node:net';
-import { createPost, createRemoval, publicKey, randomBytes } from './core.js';
+import { createPost, createRemoval, publicKey, randomBytes, sign } from './core.js';
 import { CELL, seal } from './cell.js';
 import { chooseRoute, withDelays } from './route.js';
 import { createNode, network as subnet } from './node.js';
@@ -474,4 +474,67 @@ test('packets a busy node refuses arrive later', async t => {
     await fetch(a.url + '/v5/cell', { method: 'POST', body: seal(withDelays(route, 1), null) });
   await until(() => busy.node.stats.cover === 4, 'all four packets');
   assert.ok(busy.node.stats.refused > 0, 'some were refused first');
+});
+
+test('a node that closes says goodbye, and nobody else can say it for them', async t => {
+  const all = await network(t, 4);
+  const secret = randomBytes(32);
+  const notes = [];
+  const request = (base, path, options) => {
+    if (path === '/v5/leave') notes.push(options.body);
+    return inner(base, path, options);
+  };
+  const guest = await launch(t, { secret, request, seeds: [all[0].url] });
+  await guest.node.start();
+  const knows = n => n.node.nodes().some(d => d.id === guest.node.id);
+  await until(() => all.every(knows), 'everyone knows the guest');
+  const say = body => fetch(all[0].url + '/v5/leave', { method: 'POST', body });
+
+  const { id, issued } = guest.node.descriptor();
+  const forged = { v: 5, id, at: Math.max(Date.now(), issued), sig: sign(randomBytes(32), 'blurit/5/leave', net, id, Date.now()) };
+  assert.equal((await say(JSON.stringify(forged))).status, 400);
+  assert.ok(knows(all[0]), 'a forged goodbye changes nothing');
+
+  // Even when so many nodes announce themselves that some are refused.
+  while ((await fetch(all[1].url + '/v5/nodes', { method: 'POST', body: '{}' })).status !== 429);
+  await guest.node.leave();
+  assert.ok(!all.some(knows), 'everyone knows at once');
+  const { nodes } = await (await fetch(all[1].url + '/v5/nodes')).json();
+  assert.ok(!nodes.some(d => d.id === id), 'visitors are not sent there');
+  await guest.stop();
+
+  // The same node comes back, for example after an update.
+  const back = await launch(t, { secret, seeds: [all[0].url] });
+  await back.node.start();
+  await until(() => all.every(knows), 'it is welcome again');
+  await say(notes[0]);
+  assert.ok(knows(all[0]), 'an old goodbye cannot be repeated');
+});
+
+test('a node that vanished without a word is soon no longer offered', async t => {
+  // Copying is off here, so only passing packets can notice it.
+  const calm = { ...times, cover: 100, retry: 50, sync: 600_000, discover: 600_000 };
+  const all = [await launch(t, { times: calm })];
+  for (let i = 0; i < 3; i++) all.push(await launch(t, { times: calm, seeds: [all[0].url] }));
+  for (const n of all) await n.node.start();
+  for (const n of all) await n.node.discover();
+  const offers = (a, b) => a.node.usable().some(d => d.id === b.node.id);
+  await until(() => all.every(a => all.every(b => a === b || offers(a, b))), 'everyone offers everyone');
+  await all[3].stop();
+  await until(() => all.slice(0, 3).every(n => !offers(n, all[3])), 'it is left out');
+  assert.ok(offers(all[0], all[1]) && offers(all[0], all[2]), 'the others stay');
+});
+
+test('a full memory for repeated packets empties when the key is destroyed', async t => {
+  let now = Date.now();
+  const a = await launch(t, { clock: () => now, limits: { seen: 2 } });
+  const send = () => fetch(a.url + '/v5/cell', { method: 'POST', body: seal(withDelays([a.node.descriptor()], 1), null) });
+  a.node.rotate();
+  for (let i = 0; i < 3; i++) await send();
+  assert.equal(a.node.stats.cells, 2);
+  a.node.rotate();
+  now += 3 * 3600_000;
+  a.node.rotate();
+  await send();
+  assert.equal(a.node.stats.cells, 3);
 });

@@ -34,7 +34,10 @@ export async function startTor({ bin, dir, target, timeout = 180_000, onExit = (
   write(target ? [...base, 'HiddenServicePoWDefensesEnabled 1'] : base);
   if (!valid()) { write(base); if (!valid()) throw new Error('Tor rejected its configuration'); }
 
-  const child = spawn(bin, ['-f', file], { stdio: ['ignore', 'pipe', 'ignore'], windowsHide: true });
+  // Ctrl+C or a closed terminal must not stop Tor first: the node still needs it
+  // to tell the others that it is leaving.
+  const child = spawn(bin, ['-f', file], { stdio: ['ignore', 'pipe', 'ignore'], windowsHide: true,
+    detached: process.platform !== 'win32' });
   const stop = () => child.kill();
   process.once('exit', stop);
   await new Promise((ok, fail) => {

@@ -63,22 +63,35 @@ test('a node opens the website that was saved for it', async t => {
   writeFileSync(join(dir, 'website'), 'https://board.example.net\n');
   assert.equal(savedWebsite(dir), 'https://board.example.net');
 
-  const port = await new Promise(resolve => {
-    const s = net.createServer().listen(0, '127.0.0.1', () => { const p = s.address().port; s.close(() => resolve(Math.min(p, 65000))); });
+  // The node needs two ports next to each other. Other tests take ports that the
+  // system picks, so stay below those.
+  const listen = p => new Promise(resolve => {
+    const s = net.createServer().once('error', () => resolve(null)).listen(p, '127.0.0.1', () => resolve(s));
   });
+  let port;
+  while (!port) {
+    const p = 20_000 + Math.floor(Math.random() * 10_000);
+    const [one, two] = [await listen(p), await listen(p + 1)];
+    if (one && two) port = p;
+    await Promise.all([one, two].map(s => s && new Promise(resolve => s.close(resolve))));
+  }
   const child = spawn(process.execPath, [fileURLToPath(new URL('blurit.js', import.meta.url)),
-    '--no-tor', '--no-default-seeds', '--data', dir, '--port', String(port)], { stdio: 'ignore' });
+    '--no-tor', '--no-default-seeds', '--data', dir, '--port', String(port)], { stdio: ['ignore', 'ignore', 'pipe'] });
+  let problem = '';
+  child.stderr.on('data', chunk => { problem += chunk; });
   t.after(async () => {
-    const gone = new Promise(resolve => child.once('exit', resolve));
-    child.kill();
-    await gone;
+    if (child.exitCode === null && child.signalCode === null) {
+      const gone = new Promise(resolve => child.once('exit', resolve));
+      child.kill();
+      await gone;
+    }
     rmSync(dir, { recursive: true, force: true, maxRetries: 5, retryDelay: 100 });
   });
   const ask = (p, host) => new Promise(resolve => http.get({ host: '127.0.0.1', port: p, agent: false, headers: { Host: host } },
     res => { res.resume(); resolve(res.statusCode); }).on('error', () => resolve(0)));
   const end = Date.now() + 20_000;
   while (await ask(port + 1, 'board.example.net') !== 200) {
-    assert.ok(Date.now() < end, 'the website door opens');
+    assert.ok(Date.now() < end && child.exitCode === null, 'the website door opens. ' + problem);
     await new Promise(resolve => setTimeout(resolve, 100));
   }
   assert.equal(await ask(port + 1, 'other.example.net'), 403);

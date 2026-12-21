@@ -221,8 +221,10 @@ async function main() {
   if (o.web) console.log(`Website   ${o.web} (proxy it to port ${second})`);
   if (tor?.onion && tor.onion !== url) console.log(`Onion     ${tor.onion}`);
   if (!tor) console.log('Tor is off. Other nodes can see this computer\'s IP address.');
-  const stop = () => {
+  const stop = async () => {
+    if (closing) process.exit(0);      // pressed twice
     closing = true;
+    await node.leave().catch(() => {});
     node.stop();
     tor?.stop();
     for (const server of servers) server.close();
@@ -231,8 +233,8 @@ async function main() {
     store.close();
     process.exit(0);
   };
-  process.once('SIGINT', stop);
-  process.once('SIGTERM', stop);
+  // SIGHUP is a closed window. Windows then allows a few seconds.
+  for (const signal of ['SIGINT', 'SIGTERM', 'SIGHUP']) process.on(signal, stop);
   await node.start();
   const others = node.nodes().length;
   console.log(`Connected to ${others} other node${others === 1 ? '' : 's'}.`);

@@ -33,11 +33,39 @@
 
 ## How it works
 
-<p align="center"><img src="docs/how-it-works.svg" alt="On a normal website one company can know who you are and what you said. Blurit passes a locked message through three helpers, so that no single helper knows both. Today one person runs all three." width="100%"></p>
+<p align="center"><img src="docs/how-it-works.svg" alt="On a normal website one company can know who you are and what you said. Blurit passes a locked message through three helpers, over Tor, so that no single helper knows both. Today one person runs all three." width="100%"></p>
 
 Think of a letter inside three locked envelopes. Each helper opens only one envelope and passes the rest on. **No helper sees both where the letter came from and what it says.**
 
 Your page also sends empty letters all the time. When you write something, it takes the place of an empty one, so someone watching your internet connection should not be able to tell that you posted.
+
+### Where does Tor fit in?
+
+**Tor is the road. Blurit is the locked letter that travels on it.** Helpers talk to each other through [Tor](https://www.torproject.org), a free network that hides where a computer is. So Tor helps hide **where** you are, and Blurit helps hide **when** you posted.
+
+Only the first step depends on you:
+
+| How you open Blurit | From you to the first helper |
+|---|---|
+| **Tor Browser** | Through Tor. The helper can't see your internet address |
+| **Normal browser** | A normal secure connection. That helper sees your address |
+| **Your own node** | It stays inside your computer |
+
+Want the details? [How nodes talk to each other](swarm/README.md#how-nodes-talk-to-each-other)
+
+## Why does a post take 1 to 2 minutes?
+
+**Because the wait helps hide you.** Chat apps deliver at once. That is great for chatting, but someone watching the network can compare times: *you sent something now, and something arrived now.*
+
+Blurit sends your post at a random moment and holds it for a random time at each helper, so the times don't match.
+
+| | **Blurit** | Telegram | Signal | SimpleX |
+|---|:---:|:---:|:---:|:---:|
+| **Made for** | Public posts | Chats and channels | Private chats | Private chats |
+| **Arrives in** | Usually 1 to 2 minutes | Seconds | Seconds | Seconds |
+| **Waits on purpose, to hide when you sent it** | ✅ | ❌ | ❌ | 🟡 Planned |
+
+You see your own post at once, and you can keep reading while it travels. The fewer people are online, the less the wait can hide. For private messages, use an app made for that. [See the sources](#sources-for-the-comparison)
 
 ## Why should you trust us?
 
@@ -66,7 +94,7 @@ Your page also sends empty letters all the time. When you write something, it ta
 1. Install [Tor Browser](https://www.torproject.org/download/). It is free.
 2. Copy one of these addresses into it. They all show the same board as the websites.
    On a phone, copy and paste the whole address. One wrong letter, or `https` instead of `http`, shows "Unable to connect".
-3. Write a test message. It appears after a few minutes. That delay helps hide you.
+3. Write a test message. Others usually see it after 1 to 2 minutes. That delay helps hide you.
 
 ```
 http://2dfxgmt4exbajrsqqkuougycceov6ywe3vedchmap7ajxdh3qgzypjyd.onion
@@ -144,6 +172,12 @@ Each post is signed with its own one-time Ed25519 key. Fixed-size layered packet
 - **4chan:** [its FAQ](https://www.4chan.org/faq) says names are optional, threads are removed as boards fill, and administrators can see IP addresses
 - **Mastodon:** [accounts](https://docs.joinmastodon.org/user/signup/), [optional Tor setup for servers](https://docs.joinmastodon.org/admin/optional/tor) and [automatic deletion, off by default](https://raw.githubusercontent.com/mastodon/mastodon/main/app/controllers/statuses_cleanup_controller.rb)
 - **Nostr:** [posts are signed with your key](https://github.com/nostr-protocol/nips/blob/master/01.md), [expiry is optional](https://github.com/nostr-protocol/nips/blob/master/40.md), and [servers see your IP address](https://foundation.xyz/blog/privacy-on-nostr) unless you hide it. Some servers offer Tor addresses
+
+**About the waiting time:**
+
+- **SimpleX:** its [project page](https://github.com/simplex-chat/simplex-chat#readme) lists message "mixing" as planned: "adding latency to message delivery, to protect against traffic correlation by message time"
+- **Signal:** when it [introduced sealed sender](https://signal.org/blog/sealed-sender/) in 2018, it called resistance to timing attacks an area of ongoing development. We found no added delay
+- **Telegram:** we found no added delay in its [FAQ](https://telegram.org/faq)
 
 You can hide your internet address yourself on many sites by using Tor or a VPN. The table compares what each one does by default. "Hides the moment you post" means sending constant dummy traffic. We found no such feature on the other sites. See a mistake? [Tell us](https://github.com/varadTheDeveloper/blurit/issues).
 

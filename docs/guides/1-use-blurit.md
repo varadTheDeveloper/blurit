@@ -22,9 +22,9 @@ If it does not open, try https://two.blurit.space or https://three.blurit.space.
 
 1. Click the box and write something.
 2. Click the orange **post** button.
-3. **Keep the page open.** A small box shows how your post travels.
+3. **Keep the page open.** Your post shows at once, but only you can see it yet. You can keep reading while it travels.
 
-✅ **You should see** "✓ your post is live." This usually takes 1 to 5 minutes. The wait helps hide you.
+✅ **You should see** "✓ everyone can see your post now." This usually takes 1 to 2 minutes. The wait helps hide you.
 
 ![The box while the post travels](pictures/1-2.png)
 
@@ -69,6 +69,6 @@ In a normal browser, our server can see your internet address. **Tor Browser** h
 | What you see | What to do |
 |---|---|
 | "cannot reach this node. trying again…" | Check your internet. The page tries again by itself |
-| My post is still travelling after 5 minutes | Keep the page open. It tries another way by itself |
+| After 4 minutes, still only I can see my post | Keep the page open. It tries another way by itself |
 | "Unable to connect" in Tor Browser | Copy the whole address again. It must start with `http://`, not `https://` |
 | "Your device clock does not match this node" | Set the date and time of your device to automatic, then reload |
